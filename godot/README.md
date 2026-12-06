@@ -1,6 +1,6 @@
 # NEON AQUEDUCT — Godot 4 (1:1 Port)
 
-这是 `src/` 原生 WebGL2（Round 1.8）版本的 **字节级 / 着色器级 1:1 Godot 4 复刻工程**，兼容 **Godot 4.3+ / 4.4 / 4.5 / 4.6**（默认 `GL Compatibility` 渲染器，同时兼容 `Forward+` 与 `Mobile`）。
+这是 `src/` 原生 WebGL2（Round 1.8）版本的 **字节级 / 着色器级 1:1 Godot 4 复刻工程**，兼容 **Godot 4.3–4.7**（默认 `GL Compatibility` 渲染器，同时兼容 `Forward Plus` 与 `Mobile`）。
 
 ## 如何打开与运行
 1. 安装 **Godot 4.3+**（macOS 可执行 `brew install --cask godot`，或从 [godotengine.org](https://godotengine.org/download) 下载标准版）。

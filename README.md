@@ -1,9 +1,9 @@
 # anchor2game
 
-> **单张视觉锚点图 → 真正的 1:1 零依赖原生 WebGL2 像素游戏**  
-> Turn a single locked pixel-art anchor image into a live, dynamically lit, zero-dependency WebGL2 Metroidvania game — complete with reusable AI agent workflow, Python asset compiler, and playable demo (*NEON AQUEDUCT*).
+> **单张视觉锚点图 → 真正的 1:1 原生 WebGL2 & Godot 4 像素游戏**  
+> Turn a single locked pixel-art anchor image into a live, dynamically lit Metroidvania game — zero-dependency WebGL2 prototype + byte-identical Godot 4.3–4.7 port, reusable AI agent workflow, and Python asset compiler (*NEON AQUEDUCT*).
 
-灵感启发自 Shikhar ([`@xikhar`](https://x.com/xikhar/status/2127886539103609325)) 的 *Emberwick*（[原版 Prompt Gist](https://gist.github.com/xikhar/4ebdb9a8e5d01f2ada942dedaefcf525)），并在此基础上通过多轮实机验证、视觉 Critic 挑刺与工程重构沉淀为可直接复用的 6 阶段实战工作流。
+灵感启发自 Shikhar ([`@xikhar`](https://x.com/xikhar/status/2127886539103609325)) 的 *Emberwick*（[原版 Prompt Gist](https://gist.github.com/xikhar/4ebdb9a8e5d01f2ada942dedaefcf525)），并在此基础上通过多轮实机验证、视觉 Critic 挑刺、工程重构与 Godot 4.3–4.7 1:1 移植沉淀为可直接复用的 7 阶段实战工作流。
 
 | 锁定视觉锚点 (`refs/locked/anchor_locked.jpg`) | 实机原生 WebGL2 运行画面 (`60 FPS · 7 DC`) |
 | :---: | :---: |
@@ -37,7 +37,7 @@ python3 -m http.server 8765 --directory src
 - 纯净无 UI 模式：`http://localhost:8765/?clean=1`
 
 ### 方式 2：Godot 4 原生 1:1 复刻版（`godot/`）
-1. 使用 **Godot 4.3+** 打开/导入 [`godot/project.godot`](godot/project.godot)（完整架构映射见 [`godot/README.md`](godot/README.md)）。
+1. 使用 **Godot 4.3–4.7** 打开/导入 [`godot/project.godot`](godot/project.godot)（完整架构映射见 [`godot/README.md`](godot/README.md)）。
 2. 按 **`F5`** 直接运行（`F11` 全屏）。若更换了锚点图，运行 `python3 tools/compile_scene.py && python3 tools/export_godot_assets.py` 即可同步导出无损 PNG 资产。
 
 ### 操作按键
@@ -61,7 +61,7 @@ python3 -m http.server 8765 --directory src
 
 如果你想把这套方法直接复用到自己的新游戏题材，请从 [`docs/WORKFLOW.md`](docs/WORKFLOW.md) 开始阅读：
 
-- **[`docs/WORKFLOW.md`](docs/WORKFLOW.md)** — **完整 6 阶段可复用工作流手册**（含 Mermaid 流程图、7 条真实避坑清单、4 套可直接复制的 Prompt 模板与多房间扩展路线）
+- **[`docs/WORKFLOW.md`](docs/WORKFLOW.md)** — **完整 7 阶段可复用工作流手册**（含 WebGL2 + Godot 4/4.7 1:1 复刻 Mermaid 流程图、12 条真实避坑清单、5 套可直接复制的 Prompt 模板与多房间扩展路线）
 - [`docs/STATUS.md`](docs/STATUS.md) — 全局状态追踪文件（防上下文失忆核心）
 - [`docs/REVIEWS.md`](docs/REVIEWS.md) — Round 1 → Round 1.8 每轮 Specialist Critic 实机挑刺与修复复验记录
 - [`docs/RESEARCH.md`](docs/RESEARCH.md) — Metroidvania 手感参数与 WebGL2 MRT 像素管线调研
