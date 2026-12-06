@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NEON AQUEDUCT // WebGL2 Pixel Metroidvania</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #05090e;
+      color: #8fb4cc;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      user-select: none;
+    }
+    #stage {
+      position: relative;
+      width: min(100vw, calc(100vh * 16 / 9));
+      height: min(100vh, calc(100vw * 9 / 16));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #04070c;
+      box-shadow: 0 0 60px rgba(0, 240, 255, 0.08);
+    }
+    canvas#game {
+      width: 100%;
+      height: 100%;
+      display: block;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      outline: none;
+    }
+    #hud-bar {
+      position: absolute;
+      left: 12px;
+      right: 12px;
+      bottom: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 6px 10px;
+      background: rgba(6, 12, 18, 0.72);
+      border: 1px solid rgba(40, 240, 255, 0.22);
+      font-size: 11px;
+      letter-spacing: 0.03em;
+      pointer-events: none;
+      backdrop-filter: blur(2px);
+      transition: opacity 0.2s ease;
+    }
+    #hud-bar.hidden {
+      opacity: 0;
+    }
+    .key {
+      display: inline-block;
+      padding: 1px 4px;
+      border: 1px solid rgba(40, 240, 255, 0.4);
+      color: #6df6ff;
+      background: rgba(10, 24, 34, 0.9);
+      margin-right: 2px;
+    }
+    #terminal-log {
+      position: absolute;
+      top: 14px;
+      right: 14px;
+      max-width: 310px;
+      padding: 8px 10px;
+      background: rgba(6, 16, 24, 0.86);
+      border: 1px solid #28f0ff;
+      color: #b8ffff;
+      font-size: 11px;
+      line-height: 1.45;
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(-4px);
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      box-shadow: 0 0 18px rgba(40, 240, 255, 0.2);
+    }
+    #terminal-log.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <canvas id="game" width="1440" height="810" tabindex="0"></canvas>
+    <div id="terminal-log"></div>
+    <div id="hud-bar">
+      <div>
+        <span class="key">A/D</span>移动
+        <span class="key">Space</span>跳跃
+        <span class="key">W/S</span>爬梯
+        <span class="key">Shift</span>冲刺
+        <span class="key">J</span>斩击
+        <span class="key">E</span>终端交互
+      </div>
+      <div>
+        <span id="hud-stats">WebGL2 480×270</span> · <span class="key">H</span>隐藏提示
+      </div>
+    </div>
+  </div>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
