@@ -56,6 +56,6 @@ static func tapered_seg(ci: CanvasItem, x0: float, y0: float, x1: float, y1: flo
 	)
 
 static func make_white_texture() -> ImageTexture:
-	var img := Image.create(1, 1, false, Image.FORMAT_RGBA8)
+	var img := Image.create_empty(1, 1, false, Image.FORMAT_RGBA8)
 	img.set_pixel(0, 0, Color.WHITE)
 	return ImageTexture.create_from_image(img)
