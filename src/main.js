@@ -1,5 +1,5 @@
 import { PixelWebGL2Engine, LOGICAL_W } from './engine/webgl.js';
-import { CyberLevel, WORLD_W, WORLD_H, CANAL_SURFACE_Y } from './game/level.js';
+import { CyberLevel, WORLD_W, WORLD_H, FLOOR_Y, CANAL_SURFACE_Y } from './game/level.js';
 import { CyberPlayer } from './game/player.js';
 import { ParticleSystem } from './game/particles.js';
 import { ProceduralAudio } from './game/audio.js';
@@ -18,8 +18,8 @@ const engine = new PixelWebGL2Engine(canvas);
 const audio = new ProceduralAudio();
 const particles = new ParticleSystem(WORLD_W, WORLD_H);
 const level = new CyberLevel();
-// Start near left-center concrete platform facing right, matching PIXELGAME.jpg
-const player = new CyberPlayer(148, 184, audio, particles);
+// Start near left-center concrete platform facing right, matching PIXELGAME.jpg (FLOOR_Y = 188)
+const player = new CyberPlayer(148, FLOOR_Y, audio, particles);
 
 const keys = new Set();
 const justPressed = new Set();
@@ -92,13 +92,14 @@ function stepFixed(dt) {
 
   player.update(dt, input, level);
   level.update(dt);
-  particles.update(dt, level.solids);
+  particles.update(dt);
 
   // Terminal interaction
   if (input.interactPressed) {
     const dist = Math.hypot(player.x - level.terminal.x, player.y - level.terminal.y);
     if (dist <= level.terminal.interactRadius + 10) {
       const active = level.toggleTerminal();
+      player.startHack(level.terminal.x);
       audio.playTerminal();
       showTerminalMessage(active);
     }
@@ -150,11 +151,11 @@ function frame(now) {
 
   fpsFrames++;
   fpsTimer += rawDt;
-  if (fpsTimer >= 0.5) {
+  if (fpsTimer >= 0.35) {
     fps = Math.round(fpsFrames / fpsTimer);
     fpsFrames = 0;
     fpsTimer = 0;
-    hudStats.textContent = `WebGL2 480×270 · ${fps} FPS · ${engine.drawCalls} DC`;
+    hudStats.textContent = `WebGL2 480×270 · ${fps} FPS · ${engine.drawCalls} DC · ${player.state}`;
   }
 
   requestAnimationFrame(frame);
@@ -174,6 +175,12 @@ window.__GAME_DEBUG__ = {
   get terminalActive() {
     return level.terminalActive;
   },
+  get comboStep() {
+    return player.comboStep;
+  },
+  get doubleJumpAvailable() {
+    return player.doubleJumpAvailable;
+  },
   get camera() {
     return { x: Math.round(camX), y: 0 };
   },
@@ -187,6 +194,7 @@ window.__GAME_DEBUG__ = {
       facing: player.facing,
       onGround: player.onGround,
       onLadder: player.onLadder,
+      wallSlideDir: player.wallSlideDir,
     };
   },
   setPlayerPos(x, y) {

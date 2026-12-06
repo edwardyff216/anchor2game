@@ -1,12 +1,17 @@
 import { hex } from '../engine/webgl.js';
+import { FLOOR_Y, UPPER_Y, CANAL_SURFACE_Y } from './level.js';
 
-const RAIN_COL = hex('#5c89a6', 0.34);
-const SPLASH_COL = hex('#8cd6f0', 0.58);
+const RAIN_COL = hex('#5c89a6', 0.30);
+const SPLASH_COL = hex('#8cd6f0', 0.62);
 const DRIP_COL = hex('#7ae8ff', 0.85);
-const MIST_COL = hex('#2c4f69', 0.16);
+const MIST_COL = hex('#2c4f69', 0.14);
 const SPARK_CYAN = [0.22, 0.96, 1.0, 1.0];
-const EMISSIVE_CYAN = [0.2, 0.95, 1.0];
-const AFTERIMAGE_COL = hex('#19465c', 1.0);
+const EMISSIVE_CYAN = [0.22, 0.96, 1.0];
+const SPARK_MAGENTA = [1.0, 0.32, 0.68, 1.0];
+const EMISSIVE_MAGENTA = [1.0, 0.28, 0.62];
+const SPARK_AMBER = [1.0, 0.72, 0.25, 1.0];
+const EMISSIVE_AMBER = [1.0, 0.58, 0.16];
+const AFTERIMAGE_COL = hex('#143c4f', 1.0);
 
 export class ParticleSystem {
   constructor(worldW, worldH) {
@@ -14,58 +19,59 @@ export class ParticleSystem {
     this.worldH = worldH;
 
     this.rain = [];
-    for (let i = 0; i < 110; i++) {
+    for (let i = 0; i < 105; i++) {
       this.rain.push({
         x: Math.random() * worldW,
         y: Math.random() * worldH,
         len: 5 + Math.floor(Math.random() * 6),
-        speed: 170 + Math.random() * 80,
+        speed: 175 + Math.random() * 75,
       });
     }
 
     this.drips = [
-      { x: 372, y: 118, vy: 0, wait: 0.4, maxY: 204 },
-      { x: 244, y: 120, vy: 0, wait: 1.1, maxY: 204 },
-      { x: 88, y: 34, vy: 0, wait: 0.8, maxY: 184 },
+      { x: 386, y: 124, vy: 0, wait: 0.4, maxY: CANAL_SURFACE_Y },
+      { x: 245, y: 124, vy: 0, wait: 1.1, maxY: CANAL_SURFACE_Y },
+      { x: 92, y: 24, vy: 0, wait: 0.8, maxY: FLOOR_Y },
     ];
 
     this.mist = [];
     for (let i = 0; i < 16; i++) {
       this.mist.push({
         x: 155 + Math.random() * 190,
-        y: 194 + Math.random() * 14,
+        y: 192 + Math.random() * 12,
         w: 18 + Math.random() * 26,
         h: 4 + Math.random() * 4,
         vx: (Math.random() - 0.5) * 8,
-        phase: Math.random() * Math.PI * 2,
       });
     }
 
     this.sparks = [];
     this.splashes = [];
     this.afterimages = [];
+    this.rings = [];
   }
 
   spawnSplash(x, y, count = 4) {
     for (let i = 0; i < count; i++) {
       this.splashes.push({
-        x: x + (Math.random() - 0.5) * 4,
+        x: x + (Math.random() - 0.5) * 6,
         y,
-        vx: (Math.random() - 0.5) * 38,
-        vy: -18 - Math.random() * 26,
+        vx: (Math.random() - 0.5) * 44,
+        vy: -20 - Math.random() * 28,
         life: 0.18 + Math.random() * 0.12,
       });
     }
   }
 
-  spawnSparks(x, y, dir, count = 10) {
+  spawnSparks(x, y, dir, count = 10, palette = 'cyan') {
     for (let i = 0; i < count; i++) {
       this.sparks.push({
         x,
         y,
-        vx: dir * (40 + Math.random() * 110) + (Math.random() - 0.5) * 45,
-        vy: (Math.random() - 0.5) * 70,
+        vx: dir * (35 + Math.random() * 115) + (Math.random() - 0.5) * 45,
+        vy: (Math.random() - 0.5) * 75,
         life: 0.14 + Math.random() * 0.16,
+        palette,
       });
     }
   }
@@ -77,24 +83,49 @@ export class ParticleSystem {
       facing,
       w,
       h,
-      life: 0.18,
-      maxLife: 0.18,
+      life: 0.20,
+      maxLife: 0.20,
     });
   }
 
-  update(dt, solids) {
-    // Rain streaks
+  spawnThrusterRing(x, y) {
+    this.rings.push({ x, y, w: 6, speed: 68, life: 0.18, maxLife: 0.18, palette: 'cyan' });
+    this.spawnSparks(x, y, 0, 8, 'cyan');
+  }
+
+  spawnShockwave(x, y) {
+    this.rings.push({ x, y: y - 2, w: 10, speed: 150, life: 0.22, maxLife: 0.22, palette: 'cyan' });
+    this.spawnSplash(x - 6, y, 6);
+    this.spawnSplash(x + 6, y, 6);
+    this.spawnSparks(x, y - 4, -1, 7, 'cyan');
+    this.spawnSparks(x, y - 4, 1, 7, 'cyan');
+  }
+
+  spawnHackBits(x0, y0, x1, y1) {
+    for (let i = 0; i < 4; i++) {
+      const t = i / 4;
+      this.sparks.push({
+        x: x0 + (x1 - x0) * t + (Math.random() - 0.5) * 4,
+        y: y0 + (y1 - y0) * t + (Math.random() - 0.5) * 6,
+        vx: (x1 - x0) * 1.4,
+        vy: -14 - Math.random() * 16,
+        life: 0.22 + Math.random() * 0.15,
+        palette: 'cyan',
+      });
+    }
+  }
+
+  update(dt) {
     for (const r of this.rain) {
       r.x -= r.speed * 0.16 * dt;
       r.y += r.speed * dt;
 
-      // Occasional splash on main floor/platforms
       let hit = false;
-      if (r.y >= 184 && r.y <= 189 && (r.x < 176 || r.x > 330)) {
+      if (r.y >= FLOOR_Y && r.y <= FLOOR_Y + 5 && (r.x < 176 || r.x > 330)) {
         hit = true;
-      } else if (r.y >= 112 && r.y <= 116 && r.x >= 240 && r.x <= 480) {
+      } else if (r.y >= UPPER_Y && r.y <= UPPER_Y + 4 && r.x >= 234 && r.x <= 448) {
         hit = true;
-      } else if (r.y >= 204) {
+      } else if (r.y >= CANAL_SURFACE_Y) {
         hit = true;
       }
 
@@ -114,7 +145,6 @@ export class ParticleSystem {
       }
     }
 
-    // Dripping water drops
     for (const d of this.drips) {
       if (d.wait > 0) {
         d.wait -= dt;
@@ -123,21 +153,19 @@ export class ParticleSystem {
         d.y += d.vy * dt;
         if (d.y >= d.maxY) {
           this.spawnSplash(d.x, d.maxY - 1, 3);
-          d.y = d.maxY === 204 ? 118 : 34;
+          d.y = d.maxY === CANAL_SURFACE_Y ? 124 : 24;
           d.vy = 0;
           d.wait = 0.7 + Math.random() * 1.4;
         }
       }
     }
 
-    // Mist drift
     for (const m of this.mist) {
       m.x += m.vx * dt;
       if (m.x < 145) m.x = 330;
       if (m.x > 335) m.x = 150;
     }
 
-    // Splashes & sparks
     for (let i = this.splashes.length - 1; i >= 0; i--) {
       const s = this.splashes[i];
       s.x += s.vx * dt;
@@ -159,10 +187,16 @@ export class ParticleSystem {
       this.afterimages[i].life -= dt;
       if (this.afterimages[i].life <= 0) this.afterimages.splice(i, 1);
     }
+
+    for (let i = this.rings.length - 1; i >= 0; i--) {
+      const ring = this.rings[i];
+      ring.w += ring.speed * dt;
+      ring.life -= dt;
+      if (ring.life <= 0) this.rings.splice(i, 1);
+    }
   }
 
   drawOpaque(batch, camX) {
-    // Glowing sparks & drips + dithered dash afterimages
     for (const a of this.afterimages) {
       const sx = Math.round(a.x - camX);
       const sy = Math.round(a.y);
@@ -181,8 +215,17 @@ export class ParticleSystem {
       }
     }
 
+    for (const ring of this.rings) {
+      const rx = Math.round(ring.x - camX - ring.w * 0.5);
+      batch.pushQuad(rx, ring.y, 3, 2, SPARK_CYAN, EMISSIVE_CYAN);
+      batch.pushQuad(rx + ring.w - 3, ring.y, 3, 2, SPARK_CYAN, EMISSIVE_CYAN);
+      batch.pushQuad(rx + 3, ring.y + 1, Math.max(1, ring.w - 6), 1, SPARK_CYAN, [0.1, 0.5, 0.6]);
+    }
+
     for (const s of this.sparks) {
-      batch.pushQuad(s.x - camX, s.y, 2, 1, SPARK_CYAN, EMISSIVE_CYAN);
+      const col = s.palette === 'magenta' ? SPARK_MAGENTA : s.palette === 'amber' ? SPARK_AMBER : SPARK_CYAN;
+      const em = s.palette === 'magenta' ? EMISSIVE_MAGENTA : s.palette === 'amber' ? EMISSIVE_AMBER : EMISSIVE_CYAN;
+      batch.pushQuad(s.x - camX, s.y, 2, 1, col, em);
     }
   }
 
@@ -190,7 +233,6 @@ export class ParticleSystem {
     for (const r of this.rain) {
       const sx = r.x - camX;
       if (sx < -10 || sx > 490) continue;
-      // Diagonal pixel rain (stair-stepped 1px slices)
       for (let i = 0; i < r.len; i += 2) {
         batch.pushQuad(sx - i * 0.22, r.y + i, 1, 2, RAIN_COL);
       }

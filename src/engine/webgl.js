@@ -149,14 +149,8 @@ export class PixelWebGL2Engine {
     this.quadCount = 0;
   }
 
-  pushQuad(x, y, w, h, color, emissive = [0, 0, 0], metaTag = 0, styleMode = 0, seed = 0) {
-    if (this.quadCount >= MAX_QUADS || w <= 0 || h <= 0) return;
-
-    const x0 = Math.round(x);
-    const y0 = Math.round(y);
-    const x1 = Math.round(x + w);
-    const y1 = Math.round(y + h);
-    if (x1 <= x0 || y1 <= y0) return;
+  pushPolyQuad(x0, y0, x1, y1, x2, y2, x3, y3, color, emissive = [0, 0, 0], metaTag = 0, styleMode = 0, seed = 0) {
+    if (this.quadCount >= MAX_QUADS) return;
 
     const r = color[0], g = color[1], b = color[2], a = color[3] ?? 1;
     const er = emissive[0], eg = emissive[1], eb = emissive[2];
@@ -164,8 +158,8 @@ export class PixelWebGL2Engine {
     const d = this.vertexData;
 
     const writeVert = (vx, vy, u, v) => {
-      d[idx++] = vx;
-      d[idx++] = vy;
+      d[idx++] = Math.round(vx);
+      d[idx++] = Math.round(vy);
       d[idx++] = u;
       d[idx++] = v;
       d[idx++] = r;
@@ -181,14 +175,78 @@ export class PixelWebGL2Engine {
     };
 
     writeVert(x0, y0, 0, 0);
-    writeVert(x1, y0, 1, 0);
-    writeVert(x0, y1, 0, 1);
+    writeVert(x1, y1, 1, 0);
+    writeVert(x3, y3, 0, 1);
 
-    writeVert(x0, y1, 0, 1);
-    writeVert(x1, y0, 1, 0);
-    writeVert(x1, y1, 1, 1);
+    writeVert(x3, y3, 0, 1);
+    writeVert(x1, y1, 1, 0);
+    writeVert(x2, y2, 1, 1);
 
     this.quadCount++;
+  }
+
+  pushQuad(x, y, w, h, color, emissive = [0, 0, 0], metaTag = 0, styleMode = 0, seed = 0) {
+    if (this.quadCount >= MAX_QUADS || w <= 0 || h <= 0) return;
+
+    const x0 = Math.round(x);
+    const y0 = Math.round(y);
+    const x1 = Math.round(x + w);
+    const y1 = Math.round(y + h);
+    if (x1 <= x0 || y1 <= y0) return;
+
+    this.pushPolyQuad(x0, y0, x1, y0, x1, y1, x0, y1, color, emissive, metaTag, styleMode, seed);
+  }
+
+  irregularPuddle(x, y, w, h = 4, seed = 1) {
+    const rimCol = [0.06, 0.13, 0.19, 1];
+    const bodyCol = [0.08, 0.23, 0.32, 1];
+    // Dark wet rim around puddle
+    this.pushQuad(x + 2, y - 1, Math.max(4, w - 4), 1, rimCol);
+    this.pushQuad(x, y, w, h, rimCol);
+    this.pushQuad(x + 3, y + h, Math.max(4, w - 6), 1, rimCol);
+
+    // Organic stepped reflective water patches (metaTag = 0.5, styleMode = 3)
+    const rows = Math.max(2, h);
+    for (let r = 0; r < rows; r++) {
+      const insetL = Math.floor(Math.abs(Math.sin(seed * 3.7 + r * 1.9)) * 4) + (r === 0 || r === rows - 1 ? 2 : 0);
+      const insetR = Math.floor(Math.abs(Math.cos(seed * 2.3 + r * 2.1)) * 4) + (r === 0 || r === rows - 1 ? 2 : 0);
+      const rw = Math.max(3, w - insetL - insetR);
+      this.pushQuad(x + insetL, y + r, rw, 1, bodyCol, [0, 0, 0], 0.5, 3, seed + r);
+    }
+  }
+
+  perspectiveGrateBridge(x, y, w, topH, trussH, steelCol, hiCol, darkCol) {
+    // 2.5D top grating deck (perspective bars letting canal water show through)
+    this.pushQuad(x, y, w, 1, hiCol);
+    this.pushQuad(x, y + 1, w, 1, darkCol);
+    // Perspective metal grating bars across top plane
+    for (let gx = 2; gx < w - 2; gx += 4) {
+      this.pushQuad(x + gx, y + 1, 2, topH - 1, steelCol);
+      this.pushQuad(x + gx, y + 1, 1, topH - 1, hiCol);
+    }
+    // Horizontal cross-bars in grating
+    for (let gy = 3; gy < topH; gy += 3) {
+      this.pushQuad(x, y + gy, w, 1, darkCol);
+    }
+    // Front deck lip & lower truss girder
+    const trussY = y + topH;
+    this.pushQuad(x, trussY, w, 2, steelCol);
+    this.pushQuad(x, trussY, w, 1, hiCol);
+    this.pushQuad(x, trussY + trussH - 2, w, 2, steelCol);
+    this.pushQuad(x, trussY + trussH - 1, w, 1, darkCol);
+
+    const step = 12;
+    const innerH = Math.max(2, trussH - 4);
+    for (let bx = 0; bx < w - 2; bx += step) {
+      this.pushQuad(x + bx, trussY + 2, 2, innerH, steelCol);
+      for (let i = 0; i < innerH; i++) {
+        const dx = Math.floor((i / innerH) * (step - 2));
+        this.pushQuad(x + bx + dx, trussY + 2 + i, 2, 1, steelCol);
+        if (bx + step - dx - 2 < w) {
+          this.pushQuad(x + bx + step - dx - 2, trussY + 2 + i, 1, 1, darkCol);
+        }
+      }
+    }
   }
 
   // Procedural pixel-art building primitives

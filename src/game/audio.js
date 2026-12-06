@@ -43,7 +43,7 @@ export class ProceduralAudio {
     filter.Q.value = 0.7;
 
     this.rainGain = this.ctx.createGain();
-    this.rainGain.gain.value = 0.035;
+    this.rainGain.gain.value = 0.032;
 
     src.connect(filter);
     filter.connect(this.rainGain);
@@ -67,14 +67,30 @@ export class ProceduralAudio {
     osc.stop(now + 0.06);
   }
 
-  playJump() {
+  playLand(heavy = false) {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(160, now);
-    osc.frequency.exponentialRampToValueAtTime(340, now + 0.11);
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(heavy ? 110 : 145, now);
+    osc.frequency.exponentialRampToValueAtTime(38, now + (heavy ? 0.14 : 0.08));
+    gain.gain.setValueAtTime(heavy ? 0.08 : 0.045, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + (heavy ? 0.15 : 0.09));
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.16);
+  }
+
+  playJump(isDouble = false) {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = isDouble ? 'sine' : 'triangle';
+    osc.frequency.setValueAtTime(isDouble ? 240 : 160, now);
+    osc.frequency.exponentialRampToValueAtTime(isDouble ? 540 : 340, now + 0.11);
     gain.gain.setValueAtTime(0.06, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
     osc.connect(gain);
@@ -83,15 +99,49 @@ export class ProceduralAudio {
     osc.stop(now + 0.14);
   }
 
-  playDash() {
+  playWallKick() {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(480, now);
-    osc.frequency.exponentialRampToValueAtTime(110, now + 0.14);
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(210, now);
+    osc.frequency.exponentialRampToValueAtTime(420, now + 0.09);
+    gain.gain.setValueAtTime(0.06, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.11);
+  }
+
+  playDash(isSlide = false) {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = isSlide ? 'triangle' : 'sawtooth';
+    osc.frequency.setValueAtTime(isSlide ? 320 : 480, now);
+    osc.frequency.exponentialRampToValueAtTime(isSlide ? 95 : 110, now + 0.15);
     gain.gain.setValueAtTime(0.055, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.17);
+  }
+
+  playSlash(comboStep = 1) {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = comboStep === 3 ? 'sawtooth' : 'square';
+    const startFreq = comboStep === 1 ? 620 : comboStep === 2 ? 760 : 480;
+    const endFreq = comboStep === 3 ? 110 : 185;
+    osc.frequency.setValueAtTime(startFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(endFreq, now + (comboStep === 3 ? 0.14 : 0.09));
+    gain.gain.setValueAtTime(comboStep === 3 ? 0.065 : 0.048, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
     osc.connect(gain);
     gain.connect(this.ctx.destination);
@@ -99,20 +149,20 @@ export class ProceduralAudio {
     osc.stop(now + 0.16);
   }
 
-  playSlash() {
+  playPlungeSlam() {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
-    osc.type = 'square';
-    osc.frequency.setValueAtTime(620, now);
-    osc.frequency.exponentialRampToValueAtTime(170, now + 0.09);
-    gain.gain.setValueAtTime(0.05, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(220, now);
+    osc.frequency.exponentialRampToValueAtTime(42, now + 0.22);
+    gain.gain.setValueAtTime(0.09, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
     osc.connect(gain);
     gain.connect(this.ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.11);
+    osc.stop(now + 0.25);
   }
 
   playTerminal() {

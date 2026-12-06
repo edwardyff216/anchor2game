@@ -98,12 +98,14 @@ void main() {
     float band = step(0.55, wave) * 0.06;
     col.rgb += vec3(band * 0.5, band * 0.9, band * 1.1);
   } else if (mode >= 3.5 && mode < 4.5) {
-    // Mode 4: Diagonal volumetric light beam (soft pixel-dithered cone)
-    float fadeY = clamp(1.0 - vUV.y, 0.0, 1.0);
-    float fadeX = clamp(1.0 - abs(vUV.x - 0.5) * 2.0, 0.0, 1.0);
-    float dither = hash21(px) * 0.22;
+    // Mode 4: Slanted volumetric light beam with crisp Bayer-dithered falloff
+    float fadeY = smoothstep(1.0, 0.04, vUV.y);
+    float fadeX = smoothstep(0.0, 0.42, vUV.x) * smoothstep(1.0, 0.58, vUV.x);
+    int bx = int(mod(px.x, 4.0));
+    int by = int(mod(px.y, 4.0));
+    float bayer = fract(float(bx * 5 + by * 11) / 16.0);
     float alpha = fadeY * fadeX * col.a;
-    if (alpha + dither * 0.35 < 0.12) discard;
+    if (alpha < bayer * 0.11) discard;
     col.a = clamp(alpha, 0.0, 1.0);
     meta.rgb *= alpha;
   }
@@ -169,9 +171,9 @@ float bayer4(vec2 px) {
 }
 
 vec3 computeLighting(vec2 screenPx, vec3 albedo, float surfaceTag) {
-  // Background parallax (surfaceTag ~ 0.15) receives misty cool ambient and softer point lights
+  // Background parallax (surfaceTag ~ 0.15) stays atmospheric; midground stays moody dark indigo
   float isBg = smoothstep(0.05, 0.18, surfaceTag) * (1.0 - smoothstep(0.2, 0.35, surfaceTag));
-  vec3 ambient = mix(vec3(0.20, 0.28, 0.38), vec3(0.42, 0.54, 0.66), isBg);
+  vec3 ambient = mix(vec3(0.14, 0.21, 0.30), vec3(0.40, 0.54, 0.68), isBg);
 
   vec3 lightAccum = ambient;
   float bayer = (bayer4(screenPx) - 0.5) * 0.10;
@@ -230,22 +232,22 @@ void main() {
       vec3 rLit = computeLighting(rPx, rDiff, 0.0) + rMeta * 1.35;
 
       // Pixel scanline water shimmer
-      float scan = 0.78 + 0.22 * mod(py, 2.0);
-      float depthFade = clamp(1.0 - dy * 2.2, 0.32, 0.95);
-      color = mix(color, rLit * vec3(0.62, 0.85, 0.96) * scan, 0.62 * depthFade);
+      float scan = 0.72 + 0.28 * mod(py, 2.0);
+      float depthFade = clamp(1.0 - dy * 1.9, 0.36, 0.96);
+      color = mix(color, rLit * vec3(0.68, 0.88, 0.98) * scan, 0.68 * depthFade);
 
-      // Horizontal bright specular streaks on water ripples
-      float shimmer = step(0.72, sin(screenPx.x * 0.14 + py * 0.9 + uTime * 2.8));
-      color += rMeta * shimmer * 0.32;
+      // Horizontal bright specular ripple bars on canal water
+      float shimmer = step(0.66, sin(screenPx.x * 0.12 + py * 0.95 + uTime * 3.1));
+      color += (rMeta + rLit * 0.18) * shimmer * 0.42;
     } else {
-      // Shallow floor puddle: sample slightly above the puddle to catch cyan walls, lights, and player legs
-      vec2 reflUV1 = vec2(clamp(vUV.x + waveUV * 0.6, 0.0, 0.999), clamp(vUV.y + 10.0 / uResolution.y, 0.0, 0.99));
-      vec2 reflUV2 = vec2(clamp(vUV.x - waveUV * 0.5, 0.0, 0.999), clamp(vUV.y + 26.0 / uResolution.y, 0.0, 0.99));
-      vec3 r1 = texture(uDiffuse, reflUV1).rgb * 0.55 + texture(uMeta, reflUV1).rgb * 1.5;
-      vec3 r2 = texture(uDiffuse, reflUV2).rgb * 0.35 + texture(uMeta, reflUV2).rgb * 1.3;
+      // Shallow floor puddle: mirror scene above puddle to reflect cyan walls, lights, and player
+      vec2 reflUV1 = vec2(clamp(vUV.x + waveUV * 0.6, 0.0, 0.999), clamp(vUV.y + 8.0 / uResolution.y, 0.0, 0.99));
+      vec2 reflUV2 = vec2(clamp(vUV.x - waveUV * 0.5, 0.0, 0.999), clamp(vUV.y + 22.0 / uResolution.y, 0.0, 0.99));
+      vec3 r1 = texture(uDiffuse, reflUV1).rgb * 0.62 + texture(uMeta, reflUV1).rgb * 1.7;
+      vec3 r2 = texture(uDiffuse, reflUV2).rgb * 0.42 + texture(uMeta, reflUV2).rgb * 1.45;
       vec3 puddleRefl = max(r1, r2);
-      float rippleMask = 0.72 + 0.28 * sin(screenPx.x * 0.35 + uTime * 3.0);
-      color = mix(color, puddleRefl * vec3(0.75, 0.95, 1.05) * rippleMask, 0.68);
+      float rippleMask = 0.76 + 0.24 * sin(screenPx.x * 0.38 + uTime * 3.2);
+      color = mix(color, puddleRefl * vec3(0.78, 0.96, 1.06) * rippleMask, 0.76);
     }
   }
 
