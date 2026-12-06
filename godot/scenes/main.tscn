@@ -1,0 +1,200 @@
+[gd_scene load_steps=14 format=3]
+
+[ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
+[ext_resource type="Texture2D" path="res://assets/scene_albedo.png" id="2_bg"]
+[ext_resource type="Script" path="res://scripts/audio_synth.gd" id="3_audio"]
+[ext_resource type="Script" path="res://scripts/hud.gd" id="4_hud"]
+
+[sub_resource type="RectangleShape2D" id="Shape_left_wall"]
+size = Vector2(50, 270)
+
+[sub_resource type="RectangleShape2D" id="Shape_main_floor"]
+size = Vector2(480, 79)
+
+[sub_resource type="RectangleShape2D" id="Shape_upper_ledge"]
+size = Vector2(214, 12)
+
+[sub_resource type="RectangleShape2D" id="Shape_upper_wall"]
+size = Vector2(36, 74)
+
+[sub_resource type="RectangleShape2D" id="Shape_right_wall"]
+size = Vector2(24, 270)
+
+[sub_resource type="RectangleShape2D" id="Shape_ladder"]
+size = Vector2(22, 128)
+
+[sub_resource type="CircleShape2D" id="Shape_terminal"]
+radius = 34.0
+
+[sub_resource type="StyleBoxFlat" id="Style_term"]
+content_margin_left = 6.0
+content_margin_top = 4.0
+content_margin_right = 6.0
+content_margin_bottom = 4.0
+bg_color = Color(0.0196078, 0.054902, 0.0862745, 0.88)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.156863, 0.941176, 1, 0.82)
+
+[sub_resource type="StyleBoxFlat" id="Style_hint"]
+content_margin_left = 5.0
+content_margin_top = 1.0
+content_margin_right = 5.0
+content_margin_bottom = 1.0
+bg_color = Color(0.0156863, 0.0352941, 0.054902, 0.52)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.156863, 0.941176, 1, 0.16)
+
+[node name="Main" type="Node2D"]
+script = ExtResource("1_main")
+
+[node name="EditorPreview" type="Sprite2D" parent="."]
+texture_filter = 1
+texture = ExtResource("2_bg")
+centered = false
+
+[node name="EditorGuides" type="Node2D" parent="."]
+visible = false
+
+[node name="StaticGeometry" type="StaticBody2D" parent="EditorGuides"]
+
+[node name="LeftWall" type="CollisionShape2D" parent="EditorGuides/StaticGeometry"]
+position = Vector2(9, 135)
+shape = SubResource("Shape_left_wall")
+
+[node name="MainFloor" type="CollisionShape2D" parent="EditorGuides/StaticGeometry"]
+position = Vector2(240, 230.5)
+shape = SubResource("Shape_main_floor")
+
+[node name="UpperLedge" type="CollisionShape2D" parent="EditorGuides/StaticGeometry"]
+position = Vector2(341, 80)
+shape = SubResource("Shape_upper_ledge")
+one_way_collision = true
+
+[node name="UpperRightWall" type="CollisionShape2D" parent="EditorGuides/StaticGeometry"]
+position = Vector2(462, 37)
+shape = SubResource("Shape_upper_wall")
+
+[node name="RightWall" type="CollisionShape2D" parent="EditorGuides/StaticGeometry"]
+position = Vector2(480, 135)
+shape = SubResource("Shape_right_wall")
+
+[node name="LadderZone" type="Area2D" parent="EditorGuides"]
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="EditorGuides/LadderZone"]
+position = Vector2(289, 127)
+shape = SubResource("Shape_ladder")
+
+[node name="TerminalZone" type="Area2D" parent="EditorGuides"]
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="EditorGuides/TerminalZone"]
+position = Vector2(368, 74)
+shape = SubResource("Shape_terminal")
+
+[node name="DynDiffuseVP" type="SubViewport" parent="."]
+disable_3d = true
+transparent_bg = true
+snap_2d_transforms_to_pixel = true
+snap_2d_vertices_to_pixel = true
+canvas_item_default_texture_filter = 0
+size = Vector2i(480, 270)
+render_target_update_mode = 4
+
+[node name="DynMetaVP" type="SubViewport" parent="."]
+disable_3d = true
+transparent_bg = true
+snap_2d_transforms_to_pixel = true
+snap_2d_vertices_to_pixel = true
+canvas_item_default_texture_filter = 0
+size = Vector2i(480, 270)
+render_target_update_mode = 4
+
+[node name="CompositeRect" type="ColorRect" parent="."]
+texture_filter = 1
+offset_right = 480.0
+offset_bottom = 270.0
+color = Color(0, 0, 0, 1)
+
+[node name="AudioSynth" type="Node" parent="."]
+script = ExtResource("3_audio")
+
+[node name="HudLayer" type="CanvasLayer" parent="."]
+
+[node name="PixelHud" type="Node2D" parent="HudLayer"]
+texture_filter = 1
+script = ExtResource("4_hud")
+
+[node name="AreaBanner" type="VBoxContainer" parent="HudLayer"]
+offset_left = 110.0
+offset_top = 24.0
+offset_right = 370.0
+offset_bottom = 60.0
+mouse_filter = 2
+theme_override_constants/separation = 1
+alignment = 1
+
+[node name="Eyebrow" type="Label" parent="HudLayer/AreaBanner"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.431373, 0.941176, 1, 0.88)
+theme_override_colors/font_shadow_color = Color(0, 0.0470588, 0.0941176, 0.9)
+theme_override_font_sizes/font_size = 6
+text = "SECTOR 07 // LOWER RELAY"
+horizontal_alignment = 1
+
+[node name="Title" type="Label" parent="HudLayer/AreaBanner"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.901961, 0.964706, 1, 1)
+theme_override_colors/font_shadow_color = Color(0, 0.0470588, 0.0941176, 0.95)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 1
+theme_override_font_sizes/font_size = 13
+text = "NEON AQUEDUCT"
+horizontal_alignment = 1
+
+[node name="TerminalPanel" type="PanelContainer" parent="HudLayer"]
+visible = false
+offset_left = 304.0
+offset_top = 10.0
+offset_right = 470.0
+offset_bottom = 44.0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("Style_term")
+
+[node name="TerminalLabel" type="Label" parent="HudLayer/TerminalPanel"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.760784, 1, 1, 1)
+theme_override_font_sizes/font_size = 6
+text = "[NODE-07 // NEON AQUEDUCT]"
+
+[node name="HintBar" type="PanelContainer" parent="HudLayer"]
+offset_left = 4.0
+offset_top = 256.0
+offset_right = 476.0
+offset_bottom = 268.0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("Style_hint")
+
+[node name="HBox" type="HBoxContainer" parent="HudLayer/HintBar"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="KeysLabel" type="Label" parent="HudLayer/HintBar/HBox"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.588235, 0.768627, 0.870588, 0.92)
+theme_override_font_sizes/font_size = 5
+text = "A/D Move  SPACE Jump/x2  S Crouch  S+SHIFT Slide  W/S Climb  SHIFT Dash  J Combo  S+J Plunge  E Hack  M Mute  H HUD"
+vertical_alignment = 1
+
+[node name="StatsLabel" type="Label" parent="HudLayer/HintBar/HBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.454902, 0.964706, 1, 0.95)
+theme_override_font_sizes/font_size = 5
+text = "60 FPS | idle"
+horizontal_alignment = 2
+vertical_alignment = 1

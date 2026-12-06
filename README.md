@@ -25,8 +25,9 @@
 
 ---
 
-## 快速试玩（本地运行）
+## 快速试玩
 
+### 方式 1：浏览器原生 WebGL2 版（零依赖）
 ```bash
 python3 -m http.server 8765 --directory src
 ```
@@ -34,6 +35,10 @@ python3 -m http.server 8765 --directory src
 浏览器打开：
 - 标准模式（含开场区域标题、左上角原生像素 HUD 与单行提示栏）：`http://localhost:8765/`
 - 纯净无 UI 模式：`http://localhost:8765/?clean=1`
+
+### 方式 2：Godot 4 原生 1:1 复刻版（`godot/`）
+1. 使用 **Godot 4.3+** 打开/导入 [`godot/project.godot`](godot/project.godot)（完整架构映射见 [`godot/README.md`](godot/README.md)）。
+2. 按 **`F5`** 直接运行（`F11` 全屏）。若更换了锚点图，运行 `python3 tools/compile_scene.py && python3 tools/export_godot_assets.py` 即可同步导出无损 PNG 资产。
 
 ### 操作按键
 
