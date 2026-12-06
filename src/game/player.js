@@ -1,24 +1,64 @@
 import { hex } from '../engine/webgl.js';
 import { CHAR_W, CHAR_H } from './compiled_assets.js';
 
-const SLASH_CYAN = hex('#d4ffff');
-const SLASH_EMISSIVE_CYAN = [0.38, 1.0, 1.0];
-const SLASH_MAGENTA = hex('#ffb0dc');
-const SLASH_EMISSIVE_MAG = [1.0, 0.32, 0.68];
+const ARM_DARK = hex('#141e27');
+const ARM_MID = hex('#223342');
+const ARM_CUFF = hex('#28f0ff');
+const ARM_CUFF_EM = [0.22, 0.92, 1.0];
+const HAND_COL = hex('#b88970');
 
-// Articulated anatomical slices of the 32x54 extracted 1:1 Cyber-Runner
+const HILT_DARK = hex('#10171f');
+const GUARD_COL = hex('#4f6d82');
+const BLADE_CORE = hex('#ecffff');
+const BLADE_CYAN = hex('#28f0ff');
+const BLADE_CYAN_EM = [0.35, 1.0, 1.0];
+const SMEAR_CYAN = hex('#48f4ff', 1.0);
+const SMEAR_CYAN_EM = [0.25, 0.88, 1.0];
+
+const BLADE_MAG_CORE = hex('#ffe6f5');
+const BLADE_MAG = hex('#ff3d96');
+const BLADE_MAG_EM = [1.0, 0.30, 0.68];
+const SMEAR_MAG = hex('#ff59aa', 1.0);
+const SMEAR_MAG_EM = [0.95, 0.25, 0.62];
+
+// Overlapping anatomical slices (3-6px overlap at every joint so parts NEVER separate)
 const PARTS = {
-  headHood:   { sx: 0,  sy: 0,  sw: 32, sh: 17 },
-  upperTorso: { sx: 0,  sy: 17, sw: 32, sh: 18 },
-  coatTail:   { sx: 0,  sy: 35, sw: 32, sh: 8  },
-  leftLeg:    { sx: 6,  sy: 43, sw: 11, sh: 11 },
-  rightLeg:   { sx: 17, sy: 43, sw: 12, sh: 11 },
+  headHood:   { sx: 0,  sy: 0,  sw: 32, sh: 19, lx: -16, ly: -16 }, // pivot = neck
+  upperTorso: { sx: 0,  sy: 15, sw: 32, sh: 23, lx: -16, ly: -22 }, // pivot = hip
+  coatTail:   { sx: 0,  sy: 32, sw: 32, sh: 12, lx: -16, ly: -5  }, // pivot = hip
+  leftLeg:    { sx: 6,  sy: 39, sw: 11, sh: 15, lx: -10, ly: 2   }, // pivot = hip
+  rightLeg:   { sx: 17, sy: 39, sw: 12, sh: 15, lx: 1,   ly: 2   }, // pivot = hip
 };
+
+function lerp(a, b, t) {
+  return a + (b - a) * t;
+}
+
+function easeOutCubic(t) {
+  const u = 1 - Math.max(0, Math.min(1, t));
+  return 1 - u * u * u;
+}
+
+function drawCapsule(engine, x0, y0, x1, y1, hw, color, emissive = [0, 0, 0]) {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const len = Math.hypot(dx, dy);
+  if (len < 0.01) return;
+  const nx = (-dy / len) * hw;
+  const ny = (dx / len) * hw;
+  engine.pushPolyQuad(
+    x0 + nx, y0 + ny,
+    x1 + nx, y1 + ny,
+    x1 - nx, y1 - ny,
+    x0 - nx, y0 - ny,
+    color, emissive
+  );
+}
 
 export class CyberPlayer {
   constructor(x, y, audio, particles) {
-    this.x = x; // center X (starts at 156 matching anchor_locked.jpg)
-    this.y = y; // bottom feet Y (starts at 191 matching anchor_locked.jpg)
+    this.x = x;
+    this.y = y;
     this.vx = 0;
     this.vy = 0;
     this.w = 14;
@@ -47,11 +87,13 @@ export class CyberPlayer {
     this.afterimageTimer = 0;
 
     this.slashTimer = 0;
-    this.slashDuration = 0.14;
+    this.slashDuration = 0.24;
     this.slashCooldown = 0;
     this.comboStep = 0;
     this.comboWindow = 0;
+    this.airSlash = false;
     this.plungeActive = false;
+    this.plungeLandTimer = 0;
 
     this.hackTimer = 0;
     this.hackTargetX = x;
@@ -64,6 +106,8 @@ export class CyberPlayer {
     this.audio = audio;
     this.particles = particles;
     this.afterimages = [];
+    this.rig = null;
+    this.prevBladeAngle = null;
   }
 
   rectOverlap(ax, ay, aw, ah, bx, by, bw, bh) {
@@ -87,12 +131,13 @@ export class CyberPlayer {
     if (this.shakeTimer > 0) this.shakeTimer -= dt;
     if (this.skidTimer > 0) this.skidTimer -= dt;
     if (this.landTimer > 0) this.landTimer -= dt;
+    if (this.plungeLandTimer > 0) this.plungeLandTimer -= dt;
     if (this.doubleJumpAnimTimer > 0) this.doubleJumpAnimTimer -= dt;
     if (this.wallJumpLock > 0) this.wallJumpLock -= dt;
     if (this.hackTimer > 0) {
       this.hackTimer -= dt;
       if (Math.random() < 0.45) {
-        this.particles.spawnHackBits(this.x + this.facing * 8, this.y - 38, this.hackTargetX, this.y - 30);
+        this.particles.spawnHackBits(this.x + this.facing * 12, this.y - 38, this.hackTargetX, this.y - 30);
       }
     }
 
@@ -103,13 +148,12 @@ export class CyberPlayer {
 
     const moveDir = this.wallJumpLock > 0 ? 0 : (input.right ? 1 : 0) - (input.left ? 1 : 0);
 
-    // Skid detection on rapid direction reversal
-    if (this.onGround && this.dashTimer <= 0 && this.slideTimer <= 0 && moveDir !== 0 && moveDir !== this.facing && Math.abs(this.vx) > 75) {
+    if (this.onGround && this.dashTimer <= 0 && this.slideTimer <= 0 && this.slashTimer <= 0 && moveDir !== 0 && moveDir !== this.facing && Math.abs(this.vx) > 75) {
       this.skidTimer = 0.12;
       this.particles.spawnSplash(this.x, this.y, 4);
     }
 
-    if (moveDir !== 0 && this.dashTimer <= 0 && this.slideTimer <= 0) {
+    if (moveDir !== 0 && this.dashTimer <= 0 && this.slideTimer <= 0 && this.slashTimer <= 0) {
       this.facing = moveDir;
     }
 
@@ -123,7 +167,6 @@ export class CyberPlayer {
       this.coyoteTimer -= dt;
     }
 
-    // Ladder detection
     const lad = level.ladder;
     const touchingLadder = this.rectOverlap(
       this.x - 5, this.y - this.h, 10, this.h,
@@ -143,10 +186,11 @@ export class CyberPlayer {
       this.onLadder = false;
     }
 
-    this.crouching = this.onGround && !this.onLadder && input.down && this.slideTimer <= 0 && this.dashTimer <= 0;
+    this.crouching = this.onGround && !this.onLadder && input.down && this.slideTimer <= 0 && this.dashTimer <= 0 && this.slashTimer <= 0;
 
-    // Cyber-slide (crouch + Shift/Space) vs Standing Cyber-dash (Shift)
+    // Cyber-slide vs Standing Dash
     if ((input.dashPressed || (this.crouching && input.jumpPressed)) && this.dashCooldown <= 0 && this.slideTimer <= 0 && this.dashTimer <= 0) {
+      this.slashTimer = 0;
       if (this.crouching) {
         this.slideTimer = 0.26;
         this.dashCooldown = 0.38;
@@ -170,38 +214,50 @@ export class CyberPlayer {
       }
     }
 
-    // Plunge Dive (S + J in mid-air) OR 3-Hit Melee Combo (J)
+    // Physical Cyber-Katana Attacks: Plunge (S+J mid-air) / Air Slash / 3-Hit Combo
     if (input.slashPressed && this.slashCooldown <= 0 && !this.onLadder) {
+      this.prevBladeAngle = null;
       if (!this.onGround && input.down && !this.plungeActive) {
         this.plungeActive = true;
+        this.airSlash = false;
         this.dashTimer = 0;
         this.vy = 360;
         this.vx *= 0.25;
-        this.slashDuration = 0.26;
-        this.slashTimer = 0.26;
-        this.slashCooldown = 0.26;
+        this.slashDuration = 0.30;
+        this.slashTimer = 0.30;
+        this.slashCooldown = 0.28;
         this.audio.playSlash(2);
+      } else if (!this.onGround) {
+        this.airSlash = true;
+        this.comboStep = 1;
+        this.slashDuration = 0.22;
+        this.slashTimer = 0.22;
+        this.slashCooldown = 0.24;
+        this.vy = Math.min(this.vy, 25);
+        this.audio.playSlash(1);
+        this.particles.spawnSparks(this.x + this.facing * 24, this.y - 28, this.facing, 9, 'cyan');
       } else {
+        this.airSlash = false;
         this.comboStep = (this.comboStep % 3) + 1;
-        this.comboWindow = 0.44;
-        this.slashDuration = this.comboStep === 3 ? 0.18 : 0.14;
+        this.slashDuration = this.comboStep === 3 ? 0.34 : this.comboStep === 2 ? 0.25 : 0.24;
         this.slashTimer = this.slashDuration;
-        this.slashCooldown = this.comboStep === 3 ? 0.28 : 0.17;
+        this.comboWindow = this.slashDuration + 0.30;
+        this.slashCooldown = this.comboStep === 3 ? 0.36 : 0.20;
         this.shakeTimer = this.comboStep === 3 ? 0.12 : 0.06;
-        this.vx += this.facing * (this.comboStep === 3 ? 90 : 48);
+        this.vx = this.facing * (this.comboStep === 3 ? 125 : 70);
         this.audio.playSlash(this.comboStep);
         const pal = this.comboStep === 2 ? 'magenta' : 'cyan';
-        this.particles.spawnSparks(this.x + this.facing * 22, this.y - 26, this.facing, this.comboStep === 3 ? 16 : 10, pal);
+        this.particles.spawnSparks(this.x + this.facing * 26, this.y - 26, this.facing, this.comboStep === 3 ? 16 : 10, pal);
       }
     }
 
-    this.h = this.crouching || this.slideTimer > 0 ? 30 : 50;
+    this.h = this.crouching || this.slideTimer > 0 || this.plungeLandTimer > 0 ? 30 : 50;
 
     if (this.dashTimer > 0) {
       this.dashTimer -= dt;
       this.afterimageTimer -= dt;
       if (this.afterimageTimer <= 0) {
-        this.afterimages.push({ x: this.x, y: this.y, facing: this.facing, crouch: false, life: 0.20, maxLife: 0.20 });
+        this.afterimages.push({ x: this.x, y: this.y, facing: this.facing, angle: 0.28, crouch: false, life: 0.20, maxLife: 0.20 });
         this.afterimageTimer = 0.032;
       }
     } else if (this.slideTimer > 0) {
@@ -210,7 +266,7 @@ export class CyberPlayer {
       this.vy += 780 * dt;
       this.afterimageTimer -= dt;
       if (this.afterimageTimer <= 0) {
-        this.afterimages.push({ x: this.x, y: this.y, facing: this.facing, crouch: true, life: 0.18, maxLife: 0.18 });
+        this.afterimages.push({ x: this.x, y: this.y, facing: this.facing, angle: -0.78, crouch: true, life: 0.18, maxLife: 0.18 });
         this.particles.spawnSplash(this.x, this.y, 2);
         this.afterimageTimer = 0.045;
       }
@@ -230,10 +286,10 @@ export class CyberPlayer {
         this.audio.playJump(false);
       }
     } else {
-      const maxSpeed = this.crouching ? 0 : 128;
+      const maxSpeed = this.crouching || this.plungeLandTimer > 0 ? 0 : 128;
       const accel = this.onGround ? 1050 : 720;
       const decel = this.onGround ? 1280 : 460;
-      if (moveDir !== 0 && !this.crouching) {
+      if (moveDir !== 0 && !this.crouching && this.slashTimer <= 0 && this.plungeLandTimer <= 0) {
         this.vx += moveDir * accel * dt;
         if (Math.abs(this.vx) > maxSpeed) this.vx = Math.sign(this.vx) * maxSpeed;
       } else {
@@ -274,7 +330,7 @@ export class CyberPlayer {
           this.particles.spawnSparks(this.x, this.y - 24, this.facing, 7, 'cyan');
         } else if (this.doubleJumpAvailable) {
           this.doubleJumpAvailable = false;
-          this.doubleJumpAnimTimer = 0.26;
+          this.doubleJumpAnimTimer = 0.28;
           this.plungeActive = false;
           this.vy = -265;
           this.jumpBuffer = 0;
@@ -347,9 +403,11 @@ export class CyberPlayer {
     if (!wasOnGround && this.onGround) {
       if (this.plungeActive) {
         this.plungeActive = false;
-        this.landTimer = 0.16;
+        this.slashTimer = 0;
+        this.plungeLandTimer = 0.22;
+        this.landTimer = 0.22;
         this.hardLand = true;
-        this.shakeTimer = 0.13;
+        this.shakeTimer = 0.14;
         this.audio.playPlungeSlam();
         this.particles.spawnShockwave(this.x, this.y);
       } else {
@@ -371,7 +429,8 @@ export class CyberPlayer {
     }
 
     if (this.plungeActive) this.state = 'plunge';
-    else if (this.slashTimer > 0) this.state = `slash${this.comboStep || 1}`;
+    else if (this.plungeLandTimer > 0) this.state = 'plunge_land';
+    else if (this.slashTimer > 0) this.state = this.airSlash ? 'air_slash' : `slash${this.comboStep || 1}`;
     else if (this.slideTimer > 0) this.state = 'slide';
     else if (this.dashTimer > 0) this.state = 'dash';
     else if (this.hackTimer > 0 && this.onGround && Math.abs(this.vx) < 10) this.state = 'hack';
@@ -383,11 +442,281 @@ export class CyberPlayer {
     else if (this.skidTimer > 0) this.state = 'skid';
     else if (Math.abs(this.vx) > 15) this.state = 'run';
     else this.state = 'idle';
+
+    this.rig = this.computeRig();
   }
 
-  pushSlice(engine, x0, y0, part, flipX, ox = 0, oy = 0, dw = part.sw, dh = part.sh, tint = [1, 1, 1, 1], mode = 0, emBoost = 1.0) {
-    const drawX = flipX ? x0 + (CHAR_W - part.sx - dw) - ox : x0 + part.sx + ox;
-    engine.pushPart(drawX, y0 + part.sy + oy, dw, dh, part.sx, part.sy, part.sw, part.sh, flipX, tint, mode, emBoost);
+  computeRig() {
+    const dir = this.facing;
+    let hipX = this.x;
+    let hipY = this.y - 16; // y0 + 37 where y0 = y - 53
+
+    let wholeBodyAngle = 0;
+    let torsoAngle = 0;
+    let headAngle = 0;
+    let tailAngle = 0;
+    let legLAngle = 0;
+    let legRAngle = 0;
+    let emBoost = 1.0;
+
+    // Combat arm + physical katana state
+    let hasWeapon = false;
+    let armAngle = 0.35;
+    let bladeAngle = 0.25;
+    let bladeLength = 26;
+    let isStrike = false;
+    let smearStart = null;
+    let isMagenta = false;
+
+    const runPhase = (this.animTime * 13.0) % (Math.PI * 2);
+
+    if (this.state === 'idle') {
+      const breath = Math.sin(this.animTime * 2.4) > 0.65 ? 1 : 0;
+      hipY += breath;
+      tailAngle = Math.sin(this.animTime * 2.1) * 0.04;
+    } else if (this.state === 'run') {
+      const s = Math.sin(runPhase);
+      const bob = Math.abs(s) * -2;
+      hipY += bob;
+      torsoAngle = 0.14;
+      headAngle = 0.06;
+      tailAngle = -0.18 + Math.sin(runPhase * 2) * 0.06;
+      legLAngle = s * 0.44;
+      legRAngle = -s * 0.44;
+    } else if (this.state === 'skid') {
+      hipY += 2;
+      torsoAngle = -0.22;
+      headAngle = -0.14;
+      tailAngle = 0.12;
+      legLAngle = -0.26;
+      legRAngle = 0.34;
+    } else if (this.state === 'crouch') {
+      hipY += 10;
+      torsoAngle = 0.26;
+      headAngle = 0.05;
+      tailAngle = 0.18;
+      legLAngle = 0.35;
+      legRAngle = -0.35;
+    } else if (this.state === 'slide') {
+      hipY += 7;
+      wholeBodyAngle = -0.78;
+      legLAngle = -0.28;
+      legRAngle = 0.42;
+      tailAngle = -0.15;
+    } else if (this.state === 'jump') {
+      hipY -= 1;
+      torsoAngle = 0.08;
+      legLAngle = 0.26;
+      legRAngle = -0.32;
+      tailAngle = -0.18;
+    } else if (this.state === 'double_jump') {
+      const p = 1 - this.doubleJumpAnimTimer / 0.28;
+      wholeBodyAngle = p * Math.PI * 2;
+      torsoAngle = 0.25;
+      legLAngle = 0.42;
+      legRAngle = -0.36;
+      emBoost = 1.4;
+    } else if (this.state === 'fall') {
+      torsoAngle = -0.06;
+      legLAngle = 0.18;
+      legRAngle = -0.22;
+      tailAngle = -0.28;
+    } else if (this.state === 'land') {
+      const sq = this.hardLand ? 6 : 3;
+      hipY += sq;
+      torsoAngle = this.hardLand ? 0.22 : 0.12;
+      legLAngle = 0.28;
+      legRAngle = -0.28;
+    } else if (this.state === 'wall_slide') {
+      torsoAngle = -0.10;
+      legLAngle = 0.28;
+      legRAngle = -0.16;
+      tailAngle = -0.20;
+    } else if (this.state === 'climb') {
+      const cs = Math.abs(this.vy) > 5 ? Math.sin(this.animTime * 11) : 0;
+      hipY += Math.abs(cs) * -1;
+      legLAngle = cs * 0.26;
+      legRAngle = -cs * 0.26;
+    } else if (this.state === 'dash') {
+      hipY += 3;
+      torsoAngle = 0.32;
+      headAngle = 0.14;
+      tailAngle = -0.36;
+      legLAngle = 0.38;
+      legRAngle = -0.38;
+      emBoost = 1.45;
+    } else if (this.state === 'hack') {
+      torsoAngle = 0.10;
+      headAngle = 0.05;
+      emBoost = 1.65;
+    } else if (this.state === 'plunge') {
+      hasWeapon = true;
+      torsoAngle = 0.24;
+      headAngle = 0.12;
+      legLAngle = 0.20;
+      legRAngle = -0.18;
+      tailAngle = -0.35;
+      armAngle = 1.38;
+      bladeAngle = 1.57;
+      bladeLength = 28;
+      isStrike = true;
+      emBoost = 1.45;
+    } else if (this.state === 'plunge_land') {
+      hasWeapon = true;
+      hipY += 10;
+      torsoAngle = 0.34;
+      headAngle = 0.18;
+      legLAngle = 0.40;
+      legRAngle = -0.36;
+      armAngle = 1.10;
+      bladeAngle = 1.57;
+      bladeLength = 26;
+      emBoost = 1.3;
+    } else if (this.state === 'slash1' || this.state === 'air_slash') {
+      hasWeapon = true;
+      const p = 1 - this.slashTimer / this.slashDuration;
+      emBoost = 1.35;
+      if (p < 0.25) {
+        // Phase 1: Wind-up (coil back, draw katana behind shoulder)
+        const t = p / 0.25;
+        torsoAngle = lerp(0, -0.20, t);
+        headAngle = lerp(0, -0.10, t);
+        legLAngle = -0.18 * t;
+        legRAngle = 0.22 * t;
+        armAngle = lerp(-0.35, -2.35, t);
+        bladeAngle = armAngle - 0.35;
+      } else if (p < 0.62) {
+        // Phase 2: Strike (forward lunge + physical katana sweep)
+        const t = easeOutCubic((p - 0.25) / 0.37);
+        torsoAngle = lerp(-0.20, 0.34, t);
+        headAngle = lerp(-0.10, 0.16, t);
+        legLAngle = lerp(-0.18, 0.36, t);
+        legRAngle = lerp(0.22, -0.32, t);
+        tailAngle = -0.26;
+        armAngle = lerp(-2.35, 0.25, t);
+        bladeAngle = armAngle + 0.18;
+        isStrike = true;
+        smearStart = this.prevBladeAngle ?? -2.45;
+      } else {
+        // Phase 3: Follow-through recovery
+        const t = (p - 0.62) / 0.38;
+        torsoAngle = lerp(0.34, 0.08, t);
+        headAngle = lerp(0.16, 0.04, t);
+        legLAngle = lerp(0.36, 0.10, t);
+        legRAngle = lerp(-0.32, -0.10, t);
+        armAngle = lerp(0.25, 0.55, t);
+        bladeAngle = armAngle + 0.22;
+      }
+    } else if (this.state === 'slash2') {
+      hasWeapon = true;
+      isMagenta = true;
+      const p = 1 - this.slashTimer / this.slashDuration;
+      emBoost = 1.45;
+      if (p < 0.22) {
+        // Phase 1: Low crouch wind-up near knee
+        const t = p / 0.22;
+        hipY += 4 * t;
+        torsoAngle = lerp(0.08, 0.28, t);
+        legLAngle = 0.25 * t;
+        legRAngle = -0.25 * t;
+        armAngle = lerp(0.55, 1.45, t);
+        bladeAngle = armAngle + 0.25;
+      } else if (p < 0.62) {
+        // Phase 2: Rising backhand magenta-cyan uppercut
+        const t = easeOutCubic((p - 0.22) / 0.40);
+        hipY += lerp(4, -2, t);
+        torsoAngle = lerp(0.28, -0.22, t);
+        headAngle = lerp(0.10, -0.12, t);
+        legLAngle = lerp(0.25, -0.20, t);
+        legRAngle = lerp(-0.25, 0.24, t);
+        armAngle = lerp(1.45, -1.55, t);
+        bladeAngle = armAngle - 0.15;
+        isStrike = true;
+        smearStart = this.prevBladeAngle ?? 1.55;
+      } else {
+        // Phase 3: High guard recovery
+        const t = (p - 0.62) / 0.38;
+        torsoAngle = lerp(-0.22, 0.0, t);
+        armAngle = lerp(-1.55, -1.15, t);
+        bladeAngle = armAngle - 0.15;
+      }
+    } else if (this.state === 'slash3') {
+      hasWeapon = true;
+      bladeLength = 32;
+      const p = 1 - this.slashTimer / this.slashDuration;
+      emBoost = 1.6;
+      if (p < 0.26) {
+        // Phase 1: Deep overhead back-coil charge
+        const t = p / 0.26;
+        hipY += 1 * t;
+        torsoAngle = lerp(0, -0.30, t);
+        headAngle = lerp(0, -0.16, t);
+        legLAngle = -0.24 * t;
+        legRAngle = 0.28 * t;
+        armAngle = lerp(-1.15, -2.48, t);
+        bladeAngle = armAngle - 0.32;
+      } else if (p < 0.60) {
+        // Phase 2: Heavy forward-lunging overhead slam
+        const t = easeOutCubic((p - 0.26) / 0.34);
+        hipY += lerp(1, 5, t);
+        torsoAngle = lerp(-0.30, 0.46, t);
+        headAngle = lerp(-0.16, 0.22, t);
+        legLAngle = lerp(-0.24, 0.44, t);
+        legRAngle = lerp(0.28, -0.40, t);
+        tailAngle = -0.34;
+        armAngle = lerp(-2.48, 0.52, t);
+        bladeAngle = armAngle + 0.14;
+        isStrike = true;
+        smearStart = this.prevBladeAngle ?? -2.55;
+      } else {
+        // Phase 3: Low crouched finisher hold
+        const t = (p - 0.60) / 0.40;
+        hipY += lerp(5, 3, t);
+        torsoAngle = lerp(0.46, 0.22, t);
+        legLAngle = lerp(0.44, 0.26, t);
+        legRAngle = lerp(-0.40, -0.22, t);
+        armAngle = lerp(0.52, 0.72, t);
+        bladeAngle = armAngle + 0.16;
+      }
+    }
+
+    if (isStrike) {
+      this.prevBladeAngle = bladeAngle;
+    } else {
+      this.prevBladeAngle = null;
+    }
+
+    const totalTorsoAngle = torsoAngle + wholeBodyAngle;
+    const totalHeadAngle = headAngle + totalTorsoAngle;
+    const totalTailAngle = tailAngle + wholeBodyAngle;
+    const totalLegLAngle = legLAngle + wholeBodyAngle;
+    const totalLegRAngle = legRAngle + wholeBodyAngle;
+
+    // Hierarchical child joints derived strictly from rotated parent hip -> zero detachment!
+    const neckX = hipX + dir * 21 * Math.sin(totalTorsoAngle);
+    const neckY = hipY - 21 * Math.cos(totalTorsoAngle);
+
+    const shX = hipX + dir * (2 * Math.cos(totalTorsoAngle) + 17 * Math.sin(totalTorsoAngle));
+    const shY = hipY + 2 * Math.sin(totalTorsoAngle) - 17 * Math.cos(totalTorsoAngle);
+
+    return {
+      hipX, hipY,
+      neckX, neckY,
+      shX, shY,
+      totalTorsoAngle,
+      totalHeadAngle,
+      totalTailAngle,
+      totalLegLAngle,
+      totalLegRAngle,
+      emBoost,
+      hasWeapon,
+      armAngle,
+      bladeAngle,
+      bladeLength,
+      isStrike,
+      smearStart,
+      isMagenta,
+    };
   }
 
   drawParts(engine) {
@@ -395,156 +724,118 @@ export class CyberPlayer {
 
     // 1. Silhouette afterimages for dash & cyber-slide
     for (const a of this.afterimages) {
-      const ax0 = Math.round(a.x - CHAR_W * 0.5);
-      const ay0 = Math.round(a.y - (CHAR_H - 1));
+      const ahx = Math.round(a.x);
+      const ahy = Math.round(a.y - (a.crouch ? 9 : 16));
       const af = a.facing < 0;
       const ratio = a.life / a.maxLife;
-      const tint = [0.16, 0.85, 1.0, ratio * 0.85];
-      if (a.crouch) {
-        this.pushSlice(engine, ax0, ay0, PARTS.upperTorso, af, -2, 13, PARTS.upperTorso.sw, 13, tint, 1, 0.8);
-        this.pushSlice(engine, ax0, ay0, PARTS.headHood, af, 1, 17, PARTS.headHood.sw, PARTS.headHood.sh, tint, 1, 0.8);
-      } else {
-        engine.pushPart(ax0, ay0, CHAR_W, CHAR_H, 0, 0, CHAR_W, CHAR_H, af, tint, 1, 0.8);
-      }
+      const tint = [0.16, 0.88, 1.0, ratio * 0.75];
+      const ang = a.angle;
+      const nx = ahx + a.facing * 21 * Math.sin(ang);
+      const ny = ahy - 21 * Math.cos(ang);
+      const P = PARTS;
+      engine.pushPartRotated(ahx, ahy, P.coatTail.lx, P.coatTail.ly, P.coatTail.sw, P.coatTail.sh, P.coatTail.sx, P.coatTail.sy, P.coatTail.sw, P.coatTail.sh, ang, af, tint, 1, 0.8);
+      engine.pushPartRotated(ahx, ahy, P.upperTorso.lx, P.upperTorso.ly, P.upperTorso.sw, P.upperTorso.sh, P.upperTorso.sx, P.upperTorso.sy, P.upperTorso.sw, P.upperTorso.sh, ang, af, tint, 1, 0.8);
+      engine.pushPartRotated(nx, ny, P.headHood.lx, P.headHood.ly, P.headHood.sw, P.headHood.sh, P.headHood.sx, P.headHood.sy, P.headHood.sw, P.headHood.sh, ang, af, tint, 1, 0.8);
     }
 
-    // Origin aligns exact 1:1 with (CHAR_ORIGIN_X=140, CHAR_ORIGIN_Y=138) when x=156, y=191
-    const x0 = Math.round(this.x - 16);
-    const y0 = Math.round(this.y - 53);
-    const runPhase = (this.animTime * 13.0) % (Math.PI * 2);
-
-    let headOx = 0, headOy = 0;
-    let torsoOx = 0, torsoOy = 0, torsoDh = PARTS.upperTorso.sh;
-    let tailOx = 0, tailOy = 0, tailDh = PARTS.coatTail.sh;
-    let legLOx = 0, legLOy = 0, legLDw = PARTS.leftLeg.sw, legLDh = PARTS.leftLeg.sh;
-    let legROx = 0, legROy = 0, legRDw = PARTS.rightLeg.sw, legRDh = PARTS.rightLeg.sh;
-    let emBoost = 1.0;
-
-    if (this.state === 'idle') {
-      const breath = Math.sin(this.animTime * 2.4) > 0.65 ? 1 : 0;
-      headOy = breath;
-      torsoOy = breath;
-    } else if (this.state === 'run') {
-      const s = Math.round(Math.sin(runPhase) * 4.5);
-      const liftL = Math.max(0, Math.round(Math.cos(runPhase) * 3));
-      const liftR = Math.max(0, Math.round(-Math.cos(runPhase) * 3));
-      const bob = Math.round(Math.abs(Math.sin(runPhase)) * -2);
-      legLOx = -s; legLOy = -liftL;
-      legROx = s;  legROy = -liftR;
-      tailOx = -2; tailOy = bob;
-      torsoOx = 2; torsoOy = bob;
-      headOx = 3;  headOy = bob;
-    } else if (this.state === 'skid') {
-      legLOx = 3; legROx = -2;
-      tailOx = 2;
-      torsoOx = -2; torsoOy = 1;
-      headOx = -3; headOy = 1;
-    } else if (this.state === 'crouch') {
-      legLOy = 3; legLDh = 8;
-      legROy = 3; legRDh = 8;
-      tailOx = -1; tailOy = 6; tailDh = 6;
-      torsoOx = 2; torsoOy = 10; torsoDh = 15;
-      headOx = 4; headOy = 13;
-    } else if (this.state === 'slide') {
-      legLOx = -4; legLOy = 5; legLDh = 6;
-      legROx = 6;  legROy = 4; legRDw = 14; legRDh = 7;
-      tailOx = -5; tailOy = 9; tailDh = 5;
-      torsoOx = -2; torsoOy = 13; torsoDh = 13;
-      headOx = 1; headOy = 17;
-    } else if (this.state === 'jump') {
-      legLOx = -2; legLOy = -2;
-      legROx = 2;  legROy = -4; legRDh = 9;
-      tailOx = -1; tailOy = 1;
-      torsoOx = 1; headOx = 1;
-    } else if (this.state === 'double_jump') {
-      legLOx = -2; legLOy = -5; legLDh = 9;
-      legROx = 2;  legROy = -6; legRDh = 9;
-      tailOx = -2; tailOy = -2;
-      torsoOx = 2; torsoOy = -2;
-      headOx = 3;  headOy = -2;
-      emBoost = 1.4;
-    } else if (this.state === 'fall' || this.state === 'plunge') {
-      legLOx = -2; legROx = 2;
-      tailOx = -2; tailOy = -2;
-      torsoOy = -1; headOy = -1;
-    } else if (this.state === 'land') {
-      const sq = this.hardLand ? 4 : 2;
-      legLOy = sq; legLDh = 11 - sq;
-      legROy = sq; legRDh = 11 - sq;
-      tailOy = sq; torsoOy = sq; headOy = sq + 1;
-    } else if (this.state === 'wall_slide') {
-      legLOx = 2; legLOy = -2;
-      legROx = 3; legROy = -4; legRDh = 9;
-      tailOx = -2;
-      torsoOx = -1; headOx = -1;
-    } else if (this.state === 'climb') {
-      const cs = Math.abs(this.vy) > 5 ? Math.round(Math.sin(this.animTime * 11) * 3) : 0;
-      legLOy = -Math.max(0, cs);
-      legROy = -Math.max(0, -cs);
-      torsoOy = Math.round(Math.abs(cs) * -0.5);
-      headOy = torsoOy;
-    } else if (this.state === 'dash') {
-      legLOx = -4; legROx = 4;
-      tailOx = -4; tailOy = 2;
-      torsoOx = 3; torsoOy = 3;
-      headOx = 5;  headOy = 3;
-      emBoost = 1.45;
-    } else if (this.state.startsWith('slash')) {
-      legLOx = -2; legROx = 4;
-      tailOx = -2;
-      torsoOx = 3; torsoOy = 1;
-      headOx = 4;  headOy = 1;
-      emBoost = 1.35;
-    } else if (this.state === 'hack') {
-      headOx = 2; headOy = 1;
-      torsoOx = 1;
-      emBoost = 1.65;
-    }
-
+    const r = this.rig || this.computeRig();
     const tint = [1, 1, 1, 1];
-    this.pushSlice(engine, x0, y0, PARTS.leftLeg,    flipX, legLOx, legLOy, legLDw, legLDh, tint, 0, emBoost);
-    this.pushSlice(engine, x0, y0, PARTS.rightLeg,   flipX, legROx, legROy, legRDw, legRDh, tint, 0, emBoost);
-    this.pushSlice(engine, x0, y0, PARTS.coatTail,   flipX, tailOx, tailOy, PARTS.coatTail.sw, tailDh, tint, 0, emBoost);
-    this.pushSlice(engine, x0, y0, PARTS.upperTorso, flipX, torsoOx, torsoOy, PARTS.upperTorso.sw, torsoDh, tint, 0, emBoost);
-    this.pushSlice(engine, x0, y0, PARTS.headHood,   flipX, headOx, headOy, PARTS.headHood.sw, PARTS.headHood.sh, tint, 0, emBoost);
+    const P = PARTS;
+
+    // Draw strictly back-to-front around hierarchical pivots (zero tearing, 3-6px overlap)
+    engine.pushPartRotated(r.hipX, r.hipY, P.leftLeg.lx, P.leftLeg.ly, P.leftLeg.sw, P.leftLeg.sh, P.leftLeg.sx, P.leftLeg.sy, P.leftLeg.sw, P.leftLeg.sh, r.totalLegLAngle, flipX, tint, 0, r.emBoost);
+    engine.pushPartRotated(r.hipX, r.hipY, P.rightLeg.lx, P.rightLeg.ly, P.rightLeg.sw, P.rightLeg.sh, P.rightLeg.sx, P.rightLeg.sy, P.rightLeg.sw, P.rightLeg.sh, r.totalLegRAngle, flipX, tint, 0, r.emBoost);
+    engine.pushPartRotated(r.hipX, r.hipY, P.coatTail.lx, P.coatTail.ly, P.coatTail.sw, P.coatTail.sh, P.coatTail.sx, P.coatTail.sy, P.coatTail.sw, P.coatTail.sh, r.totalTailAngle, flipX, tint, 0, r.emBoost);
+    engine.pushPartRotated(r.hipX, r.hipY, P.upperTorso.lx, P.upperTorso.ly, P.upperTorso.sw, P.upperTorso.sh, P.upperTorso.sx, P.upperTorso.sy, P.upperTorso.sw, P.upperTorso.sh, r.totalTorsoAngle, flipX, tint, 0, r.emBoost);
+    engine.pushPartRotated(r.neckX, r.neckY, P.headHood.lx, P.headHood.ly, P.headHood.sw, P.headHood.sh, P.headHood.sx, P.headHood.sy, P.headHood.sw, P.headHood.sh, r.totalHeadAngle, flipX, tint, 0, r.emBoost);
   }
 
-  drawSlashEffects(batch) {
-    if (this.slashTimer <= 0) return;
-    const px = Math.round(this.x);
-    const py = Math.round(this.y);
+  drawCombatRig(engine) {
+    const r = this.rig || this.computeRig();
     const dir = this.facing;
-    const progress = 1 - this.slashTimer / this.slashDuration;
 
-    if (this.plungeActive) {
-      batch.pushQuad(px - 2, py - 14, 4, 20, SLASH_CYAN, SLASH_EMISSIVE_CYAN);
-      batch.pushQuad(px - 6, py - 16, 12, 3, SLASH_CYAN, SLASH_EMISSIVE_CYAN);
+    // Interfacing raised cyber-arm during terminal hack
+    if (this.state === 'hack') {
+      const ex = r.shX + dir * 7;
+      const ey = r.shY - 2;
+      const hx = ex + dir * 7;
+      const hy = ey - 3;
+      drawCapsule(engine, r.shX, r.shY, ex, ey, 2.0, ARM_MID);
+      drawCapsule(engine, ex, ey, hx, hy, 1.8, ARM_DARK);
+      drawCapsule(engine, hx - dir * 2, hy + 0.5, hx, hy, 1.6, ARM_CUFF, ARM_CUFF_EM);
+      engine.pushQuad(hx, hy - 1, 2, 2, HAND_COL);
       return;
     }
 
-    if (this.comboStep === 2) {
-      // Upward magenta-cyan backhand crescent arc
-      const sx = px + dir * (12 + Math.round(progress * 8));
-      const sy = py - 38;
-      for (let i = 0; i < 20; i++) {
-        const angle = 1.25 - (i / 19) * 2.5;
-        const arcX = sx + dir * Math.round(Math.cos(angle) * 18);
-        const arcY = sy + 12 + Math.round(Math.sin(angle) * 18);
-        batch.pushQuad(arcX, arcY, 4, 2, SLASH_MAGENTA, SLASH_EMISSIVE_MAG);
+    // Wall-braced arm during wall_slide
+    if (this.state === 'wall_slide') {
+      const wDir = this.wallSlideDir || dir;
+      const hx = r.shX + wDir * 8;
+      const hy = r.shY - 7;
+      drawCapsule(engine, r.shX, r.shY, hx, hy, 1.8, ARM_MID);
+      engine.pushQuad(hx - 1, hy - 1, 2, 2, HAND_COL);
+      return;
+    }
+
+    if (!r.hasWeapon) return;
+
+    // Articulated shoulder -> elbow -> hand
+    const elbowAng = r.armAngle + 0.24;
+    const foreAng = r.armAngle - 0.14;
+    const elbowX = r.shX + dir * Math.cos(elbowAng) * 7.5;
+    const elbowY = r.shY + Math.sin(elbowAng) * 7.5;
+    const handX = elbowX + dir * Math.cos(foreAng) * 7.5;
+    const handY = elbowY + Math.sin(foreAng) * 7.5;
+
+    // Tapered motion smear attached directly to blade swing arc
+    if (r.isStrike && r.smearStart !== null && Math.abs(r.bladeAngle - r.smearStart) > 0.08) {
+      const smearCol = r.isMagenta ? SMEAR_MAG : SMEAR_CYAN;
+      const smearEm = r.isMagenta ? SMEAR_MAG_EM : SMEAR_CYAN_EM;
+      const steps = 10;
+      const innerR = r.bladeLength * 0.45;
+      const outerR = r.bladeLength + 5;
+      for (let i = 0; i < steps; i++) {
+        const a0 = lerp(r.smearStart, r.bladeAngle, i / steps);
+        const a1 = lerp(r.smearStart, r.bladeAngle, (i + 1) / steps);
+        const wFactor = (i + 1) / steps;
+        const rIn = lerp(outerR - 3, innerR, wFactor);
+        engine.pushPolyQuad(
+          handX + dir * Math.cos(a0) * rIn, handY + Math.sin(a0) * rIn,
+          handX + dir * Math.cos(a0) * outerR, handY + Math.sin(a0) * outerR,
+          handX + dir * Math.cos(a1) * outerR, handY + Math.sin(a1) * outerR,
+          handX + dir * Math.cos(a1) * rIn, handY + Math.sin(a1) * rIn,
+          smearCol, smearEm
+        );
       }
-      return;
     }
 
-    // Combo 1 & Combo 3 finisher
-    const rx = this.comboStep === 3 ? 24 : 17;
-    const ry = this.comboStep === 3 ? 21 : 17;
-    const sx = px + dir * (12 + Math.round(progress * 9));
-    const sy = py - 40;
-    for (let i = 0; i < 22; i++) {
-      const angle = -1.25 + (i / 21) * 2.5;
-      const arcX = sx + dir * Math.round(Math.cos(angle) * rx);
-      const arcY = sy + 13 + Math.round(Math.sin(angle) * ry);
-      batch.pushQuad(arcX, arcY, this.comboStep === 3 ? 5 : 4, 2, SLASH_CYAN, SLASH_EMISSIVE_CYAN);
-    }
+    // Physical Cyber-Katana (pommel -> hilt -> crossguard -> glowing plasma blade)
+    const bx = dir * Math.cos(r.bladeAngle);
+    const by = Math.sin(r.bladeAngle);
+    const hiltStartX = handX - bx * 6;
+    const hiltStartY = handY - by * 6;
+    const guardX = handX + bx * 2;
+    const guardY = handY + by * 2;
+    const tipX = guardX + bx * r.bladeLength;
+    const tipY = guardY + by * r.bladeLength;
+
+    const edgeCol = r.isMagenta ? BLADE_MAG : BLADE_CYAN;
+    const edgeEm = r.isMagenta ? BLADE_MAG_EM : BLADE_CYAN_EM;
+    const coreCol = r.isMagenta ? BLADE_MAG_CORE : BLADE_CORE;
+
+    drawCapsule(engine, hiltStartX, hiltStartY, guardX, guardY, 1.2, HILT_DARK);
+    // Blade glow edge + razor core
+    drawCapsule(engine, guardX, guardY, tipX, tipY, this.state === 'slash3' ? 2.1 : 1.5, edgeCol, edgeEm);
+    drawCapsule(engine, guardX + bx * 1, guardY + by * 1, tipX - bx * 1, tipY - by * 1, 0.7, coreCol, edgeEm);
+    // Tsuba crossguard
+    const gxN = -by * 2.8;
+    const gyN = bx * 2.8;
+    drawCapsule(engine, guardX - gxN, guardY - gyN, guardX + gxN, guardY + gyN, 1.0, GUARD_COL);
+
+    // Foreground articulated cyber-arm gripping the hilt
+    drawCapsule(engine, r.shX, r.shY, elbowX, elbowY, 2.0, ARM_MID);
+    drawCapsule(engine, elbowX, elbowY, handX, handY, 1.8, ARM_DARK);
+    drawCapsule(engine, handX - dir * Math.cos(foreAng) * 2.5, handY - Math.sin(foreAng) * 2.5, handX, handY, 1.6, ARM_CUFF, ARM_CUFF_EM);
+    engine.pushQuad(handX - 1, handY - 1, 3, 3, HAND_COL);
   }
 }

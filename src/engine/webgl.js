@@ -196,23 +196,47 @@ export class PixelWebGL2Engine {
     this.partCount = 0;
   }
 
-  pushPart(dx, dy, dw, dh, sx, sy, sw, sh, flipX = false, tint = [1, 1, 1, 1], mode = 0, emissiveBoost = 1.0) {
+  pushPartRotated(
+    pivotX,
+    pivotY,
+    localOffsetX,
+    localOffsetY,
+    dw,
+    dh,
+    sx,
+    sy,
+    sw,
+    sh,
+    angleRad = 0,
+    flipX = false,
+    tint = [1, 1, 1, 1],
+    mode = 0,
+    emissiveBoost = 1.0
+  ) {
     if (this.partCount >= MAX_PARTS || dw <= 0 || dh <= 0) return;
-
-    const x0 = Math.round(dx);
-    const y0 = Math.round(dy);
-    const x1 = Math.round(dx + dw);
-    const y1 = Math.round(dy + dh);
 
     let u0 = sx / this.charW;
     let u1 = (sx + sw) / this.charW;
+    let lx0 = localOffsetX;
+    let lx1 = localOffsetX + dw;
+    let ang = angleRad;
     if (flipX) {
       const tmp = u0;
       u0 = u1;
       u1 = tmp;
+      lx0 = -localOffsetX - dw;
+      lx1 = -localOffsetX;
+      ang = -angleRad;
     }
     const v0 = sy / this.charH;
     const v1 = (sy + sh) / this.charH;
+    const ly0 = localOffsetY;
+    const ly1 = localOffsetY + dh;
+
+    const c = Math.cos(ang);
+    const s = Math.sin(ang);
+    const rotX = (lx, ly) => pivotX + lx * c - ly * s;
+    const rotY = (lx, ly) => pivotY + lx * s + ly * c;
 
     const r = tint[0], g = tint[1], b = tint[2], a = tint[3] ?? 1;
     let idx = this.partCount * 6 * PART_FLOATS;
@@ -231,25 +255,28 @@ export class PixelWebGL2Engine {
       d[idx++] = emissiveBoost;
     };
 
-    writeVert(x0, y0, u0, v0);
-    writeVert(x1, y0, u1, v0);
-    writeVert(x0, y1, u0, v1);
+    const x0 = rotX(lx0, ly0), y0 = rotY(lx0, ly0);
+    const x1 = rotX(lx1, ly0), y1 = rotY(lx1, ly0);
+    const x2 = rotX(lx1, ly1), y2 = rotY(lx1, ly1);
+    const x3 = rotX(lx0, ly1), y3 = rotY(lx0, ly1);
 
-    writeVert(x0, y1, u0, v1);
-    writeVert(x1, y0, u1, v0);
-    writeVert(x1, y1, u1, v1);
+    writeVert(x0, y0, u0, v0);
+    writeVert(x1, y1, u1, v0);
+    writeVert(x3, y3, u0, v1);
+
+    writeVert(x3, y3, u0, v1);
+    writeVert(x1, y1, u1, v0);
+    writeVert(x2, y2, u1, v1);
 
     this.partCount++;
   }
 
-  pushQuad(x, y, w, h, color, emissive = [0, 0, 0], metaTag = 0, styleMode = 0, seed = 0) {
-    if (this.quadCount >= MAX_QUADS || w <= 0 || h <= 0) return;
+  pushPart(dx, dy, dw, dh, sx, sy, sw, sh, flipX = false, tint = [1, 1, 1, 1], mode = 0, emissiveBoost = 1.0) {
+    this.pushPartRotated(dx, dy, 0, 0, dw, dh, sx, sy, sw, sh, 0, flipX, tint, mode, emissiveBoost);
+  }
 
-    const x0 = Math.round(x);
-    const y0 = Math.round(y);
-    const x1 = Math.round(x + w);
-    const y1 = Math.round(y + h);
-    if (x1 <= x0 || y1 <= y0) return;
+  pushPolyQuad(x0, y0, x1, y1, x2, y2, x3, y3, color, emissive = [0, 0, 0], metaTag = 0, styleMode = 0, seed = 0) {
+    if (this.quadCount >= MAX_QUADS) return;
 
     const r = color[0], g = color[1], b = color[2], a = color[3] ?? 1;
     const er = emissive[0], eg = emissive[1], eb = emissive[2];
@@ -274,14 +301,26 @@ export class PixelWebGL2Engine {
     };
 
     writeVert(x0, y0, 0, 0);
-    writeVert(x1, y0, 1, 0);
-    writeVert(x0, y1, 0, 1);
+    writeVert(x1, y1, 1, 0);
+    writeVert(x3, y3, 0, 1);
 
-    writeVert(x0, y1, 0, 1);
-    writeVert(x1, y0, 1, 0);
-    writeVert(x1, y1, 1, 1);
+    writeVert(x3, y3, 0, 1);
+    writeVert(x1, y1, 1, 0);
+    writeVert(x2, y2, 1, 1);
 
     this.quadCount++;
+  }
+
+  pushQuad(x, y, w, h, color, emissive = [0, 0, 0], metaTag = 0, styleMode = 0, seed = 0) {
+    if (this.quadCount >= MAX_QUADS || w <= 0 || h <= 0) return;
+
+    const x0 = Math.round(x);
+    const y0 = Math.round(y);
+    const x1 = Math.round(x + w);
+    const y1 = Math.round(y + h);
+    if (x1 <= x0 || y1 <= y0) return;
+
+    this.pushPolyQuad(x0, y0, x1, y0, x1, y1, x0, y1, color, emissive, metaTag, styleMode, seed);
   }
 
   renderFrame(time, canalSurfaceY, lanternFlicker, terminalSurge, lights, drawPartsFn, drawEffectsOpaqueFn, drawEffectsTranslucentFn) {
@@ -297,20 +336,7 @@ export class PixelWebGL2Engine {
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
 
-    // 1a. Draw procedural opaque effects (CRT scanlines, sparks, slashes, drips, rings)
-    gl.useProgram(this.geomProg);
-    gl.uniform2f(this.geomUniforms.uResolution, LOGICAL_W, LOGICAL_H);
-    gl.bindVertexArray(this.geomVao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.geomVbo);
-    this.beginBatch();
-    drawEffectsOpaqueFn(this);
-    if (this.quadCount > 0) {
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.geomData.subarray(0, this.quadCount * 6 * GEOM_FLOATS));
-      gl.drawArrays(gl.TRIANGLES, 0, this.quadCount * 6);
-      this.drawCalls++;
-    }
-
-    // 1b. Draw articulated 1:1 character parts & silhouette afterimages
+    // 1a. Draw articulated 1:1 character parts & silhouette afterimages first
     gl.useProgram(this.partProg);
     gl.uniform2f(this.partUniforms.uResolution, LOGICAL_W, LOGICAL_H);
     gl.activeTexture(gl.TEXTURE0);
@@ -327,6 +353,19 @@ export class PixelWebGL2Engine {
     if (this.partCount > 0) {
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.partData.subarray(0, this.partCount * 6 * PART_FLOATS));
       gl.drawArrays(gl.TRIANGLES, 0, this.partCount * 6);
+      this.drawCalls++;
+    }
+
+    // 1b. Draw foreground opaque combat arm/katana + effects (CRT scanlines, sparks, slashes, drips, rings)
+    gl.useProgram(this.geomProg);
+    gl.uniform2f(this.geomUniforms.uResolution, LOGICAL_W, LOGICAL_H);
+    gl.bindVertexArray(this.geomVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.geomVbo);
+    this.beginBatch();
+    drawEffectsOpaqueFn(this);
+    if (this.quadCount > 0) {
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.geomData.subarray(0, this.quadCount * 6 * GEOM_FLOATS));
+      gl.drawArrays(gl.TRIANGLES, 0, this.quadCount * 6);
       this.drawCalls++;
     }
 

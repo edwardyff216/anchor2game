@@ -139,7 +139,7 @@ function frame(now) {
     (batch) => {
       level.drawOpaqueOverlays(batch, simTime, player);
       particles.drawOpaque(batch);
-      player.drawSlashEffects(batch);
+      player.drawCombatRig(batch);
     },
     (batch) => {
       particles.drawTranslucent(batch);
