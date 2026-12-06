@@ -13,7 +13,7 @@
     html, body {
       width: 100%;
       height: 100%;
-      background: #05090e;
+      background: #04070b;
       color: #8fb4cc;
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
       overflow: hidden;
@@ -30,7 +30,7 @@
       align-items: center;
       justify-content: center;
       background: #04070c;
-      box-shadow: 0 0 60px rgba(0, 240, 255, 0.08);
+      box-shadow: 0 0 80px rgba(0, 220, 255, 0.08);
     }
     canvas#game {
       width: 100%;
@@ -40,51 +40,90 @@
       image-rendering: crisp-edges;
       outline: none;
     }
+    #area-banner {
+      position: absolute;
+      top: 10%;
+      left: 50%;
+      transform: translateX(-50%);
+      text-align: center;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.9s ease;
+    }
+    #area-banner.visible {
+      opacity: 1;
+    }
+    #area-banner .eyebrow {
+      font-size: clamp(9px, 0.9vw, 11px);
+      letter-spacing: 0.36em;
+      color: rgba(110, 240, 255, 0.85);
+      text-shadow: 0 1px 8px rgba(0, 240, 255, 0.45);
+      margin-bottom: 4px;
+    }
+    #area-banner .title {
+      font-size: clamp(16px, 2.1vw, 26px);
+      font-weight: 600;
+      letter-spacing: 0.28em;
+      color: #e6f6ff;
+      text-shadow: 0 2px 14px rgba(0, 12, 24, 0.95), 0 0 18px rgba(40, 240, 255, 0.25);
+    }
+    #area-banner .rule {
+      width: 140px;
+      height: 1px;
+      margin: 6px auto 0;
+      background: linear-gradient(90deg, transparent, rgba(40, 240, 255, 0.7), transparent);
+    }
     #hud-bar {
       position: absolute;
-      left: 12px;
-      right: 12px;
-      bottom: 10px;
+      left: 8px;
+      right: 8px;
+      bottom: 5px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      padding: 6px 10px;
-      background: rgba(6, 12, 18, 0.72);
-      border: 1px solid rgba(40, 240, 255, 0.22);
-      font-size: 11px;
-      letter-spacing: 0.03em;
+      gap: 8px;
+      padding: 2.5px 8px;
+      background: rgba(4, 9, 14, 0.48);
+      border: 1px solid rgba(40, 240, 255, 0.14);
+      font-size: clamp(7.5px, 0.78vw, 10px);
+      line-height: 1.3;
+      white-space: nowrap;
+      overflow: hidden;
       pointer-events: none;
       backdrop-filter: blur(2px);
-      transition: opacity 0.2s ease;
+      transition: opacity 0.25s ease;
     }
     #hud-bar.hidden {
       opacity: 0;
     }
     .key {
       display: inline-block;
-      padding: 1px 4px;
-      border: 1px solid rgba(40, 240, 255, 0.4);
-      color: #6df6ff;
-      background: rgba(10, 24, 34, 0.9);
+      padding: 0.5px 4px;
+      border: 1px solid rgba(40, 240, 255, 0.35);
+      color: #74f6ff;
+      background: rgba(9, 22, 32, 0.9);
       margin-right: 2px;
+      margin-left: 4px;
+    }
+    .key:first-child {
+      margin-left: 0;
     }
     #terminal-log {
       position: absolute;
       top: 14px;
       right: 14px;
-      max-width: 310px;
-      padding: 8px 10px;
-      background: rgba(6, 16, 24, 0.86);
-      border: 1px solid #28f0ff;
-      color: #b8ffff;
+      max-width: 315px;
+      padding: 8px 11px;
+      background: rgba(5, 14, 22, 0.88);
+      border: 1px solid rgba(40, 240, 255, 0.8);
+      color: #c2ffff;
       font-size: 11px;
-      line-height: 1.45;
+      line-height: 1.5;
       pointer-events: none;
       opacity: 0;
       transform: translateY(-4px);
-      transition: opacity 0.2s ease, transform 0.2s ease;
-      box-shadow: 0 0 18px rgba(40, 240, 255, 0.2);
+      transition: opacity 0.22s ease, transform 0.22s ease;
+      box-shadow: 0 0 22px rgba(40, 240, 255, 0.22);
     }
     #terminal-log.visible {
       opacity: 1;
@@ -95,21 +134,26 @@
 <body>
   <div id="stage">
     <canvas id="game" width="1440" height="810" tabindex="0"></canvas>
+    <div id="area-banner">
+      <div class="eyebrow">SECTOR 07 // LOWER RELAY</div>
+      <div class="title">NEON AQUEDUCT</div>
+      <div class="rule"></div>
+    </div>
     <div id="terminal-log"></div>
     <div id="hud-bar">
       <div>
-        <span class="key">A/D</span>移动
-        <span class="key">Space</span>跳跃/二段跳/蹬墙跳
-        <span class="key">S</span>蹲伏
-        <span class="key">S+Shift</span>滑铲
-        <span class="key">W/S</span>爬梯
-        <span class="key">Shift</span>冲刺
+        <span class="key">A/D</span>移
+        <span class="key">Space</span>跳×2/蹬墙
+        <span class="key">S</span>蹲
+        <span class="key">S+Shift</span>铲
+        <span class="key">W/S</span>梯
+        <span class="key">Shift</span>冲
         <span class="key">J</span>三连斩
         <span class="key">S+J</span>下劈
         <span class="key">E</span>终端
       </div>
       <div>
-        <span id="hud-stats">WebGL2 480×270</span> · <span class="key">H</span>隐藏
+        <span id="hud-stats">WebGL2 480×270</span><span class="key">M</span>静音<span class="key">H</span>隐藏
       </div>
     </div>
   </div>

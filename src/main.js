@@ -8,25 +8,33 @@ import {
 } from './game/compiled_assets.js';
 import { CyberLevel, WORLD_W, WORLD_H, FLOOR_Y, CANAL_SURFACE_Y } from './game/level.js';
 import { CyberPlayer } from './game/player.js';
+import { ReconDrone } from './game/drone.js';
 import { ParticleSystem } from './game/particles.js';
 import { ProceduralAudio } from './game/audio.js';
+import { drawPixelHud } from './game/hud.js';
 
 const canvas = document.getElementById('game');
 const hudBar = document.getElementById('hud-bar');
 const hudStats = document.getElementById('hud-stats');
 const terminalLog = document.getElementById('terminal-log');
+const areaBanner = document.getElementById('area-banner');
 
 const params = new URLSearchParams(window.location.search);
-if (params.get('clean') === '1') {
+let showHud = params.get('clean') !== '1';
+if (!showHud) {
   hudBar.classList.add('hidden');
+} else {
+  // Graceful area title intro card on load (skipped in ?clean=1)
+  requestAnimationFrame(() => areaBanner.classList.add('visible'));
+  setTimeout(() => areaBanner.classList.remove('visible'), 3200);
 }
 
 const engine = new PixelWebGL2Engine(canvas);
 const audio = new ProceduralAudio();
 const particles = new ParticleSystem(WORLD_W, WORLD_H);
 const level = new CyberLevel();
-// Spawn at exact 1:1 anchor coordinates (x=156, y=191)
 const player = new CyberPlayer(CHAR_ORIGIN_X + 16, FLOOR_Y, audio, particles);
+const drone = new ReconDrone(particles, audio);
 
 const keys = new Set();
 const justPressed = new Set();
@@ -41,7 +49,11 @@ window.addEventListener('keydown', (e) => {
   }
   keys.add(e.code);
   if (e.code === 'KeyH') {
-    hudBar.classList.toggle('hidden');
+    showHud = !showHud;
+    hudBar.classList.toggle('hidden', !showHud);
+  }
+  if (e.code === 'KeyM') {
+    audio.toggleMute();
   }
 });
 
@@ -61,13 +73,21 @@ let fps = 60;
 let fpsFrames = 0;
 let fpsTimer = 0;
 let termHideTimer = 0;
+let hitstopTimer = 0;
+let shakeTimer = 0;
+let shakeAmp = 0;
+
+function triggerShake(dur, amp = 2.0) {
+  shakeTimer = Math.max(shakeTimer, dur);
+  shakeAmp = Math.max(shakeAmp, amp);
+}
 
 function showTerminalMessage(active) {
   if (active) {
     terminalLog.innerHTML =
-      '<strong>[NODE-07 // MOSS-AQUEDUCT RELAY]</strong><br/>' +
-      '状态：辅助电源在线 · 水位正常<br/>' +
-      '记录：东侧隔离走廊已解锁通道验证';
+      '<strong>[NODE-07 // NEON AQUEDUCT RELAY]</strong><br/>' +
+      '状态：辅助电源在线 · 生命与能量已充能<br/>' +
+      '侦察记录：UNIT-R4 巡逻无人机活跃 · 击毁数 ' + drone.kills;
     terminalLog.classList.add('visible');
     termHideTimer = 4.2;
   } else {
@@ -79,6 +99,17 @@ function showTerminalMessage(active) {
 }
 
 function stepFixed(dt) {
+  if (shakeTimer > 0) {
+    shakeTimer = Math.max(0, shakeTimer - dt);
+    if (shakeTimer === 0) shakeAmp = 0;
+  }
+
+  // Impact hit-stop freeze frames for crisp melee weight (preserve buffered inputs!)
+  if (hitstopTimer > 0) {
+    hitstopTimer = Math.max(0, hitstopTimer - dt);
+    return;
+  }
+
   simTime += dt;
   const input = {
     left: keys.has('KeyA') || keys.has('ArrowLeft'),
@@ -94,6 +125,14 @@ function stepFixed(dt) {
   justPressed.clear();
 
   player.update(dt, input, level);
+  if (player.shakeTimer > 0) {
+    triggerShake(player.shakeTimer, player.state === 'slash3' || player.state === 'plunge_land' ? 2.5 : 1.2);
+  }
+
+  const combatEvent = drone.update(dt, player);
+  if (combatEvent.hitstop > 0) hitstopTimer = combatEvent.hitstop;
+  if (combatEvent.shake > 0) triggerShake(combatEvent.shake, combatEvent.killed ? 3.5 : 2.2);
+
   level.update(dt);
   particles.update(dt);
 
@@ -103,6 +142,7 @@ function stepFixed(dt) {
       const active = level.toggleTerminal();
       player.startHack(level.terminal.x);
       audio.playTerminal();
+      triggerShake(0.10, 1.0);
       showTerminalMessage(active);
     }
   }
@@ -127,23 +167,36 @@ function frame(now) {
   }
 
   const lights = level.getLights(simTime, player);
+  const droneLight = drone.getLight();
+  if (droneLight) lights.push(droneLight);
+
   const flicker = level.getLanternFlicker(simTime);
+  const shakePx = shakeTimer > 0
+    ? [Math.round((Math.random() * 2 - 1) * shakeAmp), Math.round((Math.random() * 2 - 1) * shakeAmp * 0.6)]
+    : [0, 0];
 
   engine.renderFrame(
     simTime,
     CANAL_SURFACE_Y,
     flicker,
     level.terminalPulse,
+    shakePx,
     lights,
+    (batch) => {
+      drone.drawBack(batch);
+      player.drawBack(batch);
+    },
     (eng) => player.drawParts(eng),
     (batch) => {
       level.drawOpaqueOverlays(batch, simTime, player);
+      drone.drawOpaque(batch);
       particles.drawOpaque(batch);
       player.drawCombatRig(batch);
     },
     (batch) => {
       particles.drawTranslucent(batch);
-    }
+    },
+    showHud ? (batch) => drawPixelHud(batch, player, level, drone, simTime) : null
   );
 
   fpsFrames++;
@@ -152,7 +205,8 @@ function frame(now) {
     fps = Math.round(fpsFrames / fpsTimer);
     fpsFrames = 0;
     fpsTimer = 0;
-    hudStats.textContent = `WebGL2 480×270 · ${fps} FPS · ${engine.drawCalls} DC · ${player.state}`;
+    const muteTag = audio.muted ? ' · 静音' : '';
+    hudStats.textContent = `WebGL2 480×270 · ${fps} FPS · ${engine.drawCalls} DC · ${player.state}${muteTag}`;
   }
 
   requestAnimationFrame(frame);
@@ -161,35 +215,30 @@ function frame(now) {
 window.__GAME_DEBUG__ = {
   get fps() { return fps; },
   get drawCalls() { return engine.drawCalls; },
-  get lightsCount() { return level.getLights(simTime, player).length; },
   get terminalActive() { return level.terminalActive; },
   get comboStep() { return player.comboStep; },
-  get doubleJumpAvailable() { return player.doubleJumpAvailable; },
+  get drone() {
+    return {
+      x: Math.round(drone.x),
+      y: Math.round(drone.y),
+      hp: drone.hp,
+      alive: drone.alive,
+      kills: drone.kills,
+      alert: drone.alert,
+    };
+  },
   get player() {
     return {
       x: Math.round(player.x),
       y: Math.round(player.y),
-      vx: Math.round(player.vx),
-      vy: Math.round(player.vy),
+      hp: player.hp,
+      energy: Math.round(player.energy),
       state: player.state,
       facing: player.facing,
       onGround: player.onGround,
       onLadder: player.onLadder,
-      wallSlideDir: player.wallSlideDir,
       originRef: [CHAR_ORIGIN_X, CHAR_ORIGIN_Y],
     };
-  },
-  setPlayerPos(x, y) {
-    player.x = x;
-    player.y = y;
-    player.vx = 0;
-    player.vy = 0;
-  },
-  triggerAction(name) {
-    if (name === 'slash') justPressed.add('KeyJ');
-    else if (name === 'dash') justPressed.add('ShiftLeft');
-    else if (name === 'jump') justPressed.add('Space');
-    else if (name === 'interact') justPressed.add('KeyE');
   },
 };
 

@@ -110,6 +110,7 @@ export class PixelWebGL2Engine {
       uCanalSurfaceY: gl.getUniformLocation(this.lightProg, 'uCanalSurfaceY'),
       uLanternFlicker: gl.getUniformLocation(this.lightProg, 'uLanternFlicker'),
       uTerminalSurge: gl.getUniformLocation(this.lightProg, 'uTerminalSurge'),
+      uShakePx: gl.getUniformLocation(this.lightProg, 'uShakePx'),
       uLightCount: gl.getUniformLocation(this.lightProg, 'uLightCount'),
       uLightPosRadius: gl.getUniformLocation(this.lightProg, 'uLightPosRadius'),
       uLightColorIntensity: gl.getUniformLocation(this.lightProg, 'uLightColorIntensity'),
@@ -323,12 +324,24 @@ export class PixelWebGL2Engine {
     this.pushPolyQuad(x0, y0, x1, y0, x1, y1, x0, y1, color, emissive, metaTag, styleMode, seed);
   }
 
-  renderFrame(time, canalSurfaceY, lanternFlicker, terminalSurge, lights, drawPartsFn, drawEffectsOpaqueFn, drawEffectsTranslucentFn) {
+  renderFrame(
+    time,
+    canalSurfaceY,
+    lanternFlicker,
+    terminalSurge,
+    shakePx,
+    lights,
+    drawBackFn,
+    drawPartsFn,
+    drawEffectsOpaqueFn,
+    drawEffectsTranslucentFn,
+    drawHudFn = null
+  ) {
     if (!this.assetsLoaded) return;
     const gl = this.gl;
     this.drawCalls = 0;
 
-    // 1. Dynamic Overlay Pass (Articulated 1:1 Character + Procedural Effects)
+    // 1. Dynamic Overlay Pass (Contact Shadows/Scarf -> 1:1 Articulated Parts -> Katana/Drone/FX -> Rain)
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.dynFbo);
     gl.viewport(0, 0, LOGICAL_W, LOGICAL_H);
     gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
@@ -336,7 +349,25 @@ export class PixelWebGL2Engine {
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
 
-    // 1a. Draw articulated 1:1 character parts & silhouette afterimages first
+    // 1a. Back layer (contact shadows, trailing scarf behind body, wind-up blade behind shoulder)
+    if (drawBackFn) {
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.useProgram(this.geomProg);
+      gl.uniform2f(this.geomUniforms.uResolution, LOGICAL_W, LOGICAL_H);
+      gl.bindVertexArray(this.geomVao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.geomVbo);
+      this.beginBatch();
+      drawBackFn(this);
+      if (this.quadCount > 0) {
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.geomData.subarray(0, this.quadCount * 6 * GEOM_FLOATS));
+        gl.drawArrays(gl.TRIANGLES, 0, this.quadCount * 6);
+        this.drawCalls++;
+      }
+      gl.disable(gl.BLEND);
+    }
+
+    // 1b. Articulated 1:1 character parts & silhouette afterimages
     gl.useProgram(this.partProg);
     gl.uniform2f(this.partUniforms.uResolution, LOGICAL_W, LOGICAL_H);
     gl.activeTexture(gl.TEXTURE0);
@@ -356,7 +387,7 @@ export class PixelWebGL2Engine {
       this.drawCalls++;
     }
 
-    // 1b. Draw foreground opaque combat arm/katana + effects (CRT scanlines, sparks, slashes, drips, rings)
+    // 1c. Foreground opaque combat arm/katana, smear trails, drone, sparks, CRT scanlines
     gl.useProgram(this.geomProg);
     gl.uniform2f(this.geomUniforms.uResolution, LOGICAL_W, LOGICAL_H);
     gl.bindVertexArray(this.geomVao);
@@ -369,13 +400,10 @@ export class PixelWebGL2Engine {
       this.drawCalls++;
     }
 
-    // 1c. Draw translucent rain/splashes/mist onto dynDiff only
+    // 1d. Translucent rain, splashes, ripples, motes, mist onto dynDiff only
     gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.NONE]);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    gl.useProgram(this.geomProg);
-    gl.bindVertexArray(this.geomVao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.geomVbo);
     this.beginBatch();
     drawEffectsTranslucentFn(this);
     if (this.quadCount > 0) {
@@ -385,7 +413,7 @@ export class PixelWebGL2Engine {
     }
     gl.disable(gl.BLEND);
 
-    // 2. Composite 1:1 Scene + Normal-Mapped Dynamic Lights + Water Reflections + Bloom + FG Occlusion
+    // 2. Composite 1:1 Scene + Normal-Mapped Dynamic Lights + 1px Rim Light + Water Reflections + Bloom + FG Occlusion
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.litFbo);
     gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
     gl.viewport(0, 0, LOGICAL_W, LOGICAL_H);
@@ -408,10 +436,11 @@ export class PixelWebGL2Engine {
     gl.uniform1f(this.lightUniforms.uCanalSurfaceY, canalSurfaceY);
     gl.uniform1f(this.lightUniforms.uLanternFlicker, lanternFlicker);
     gl.uniform1f(this.lightUniforms.uTerminalSurge, terminalSurge);
+    gl.uniform2f(this.lightUniforms.uShakePx, shakePx[0], shakePx[1]);
 
-    const count = Math.min(8, lights.length);
-    const posRad = new Float32Array(8 * 4);
-    const colInt = new Float32Array(8 * 4);
+    const count = Math.min(12, lights.length);
+    const posRad = new Float32Array(12 * 4);
+    const colInt = new Float32Array(12 * 4);
     for (let i = 0; i < count; i++) {
       const L = lights[i];
       posRad[i * 4 + 0] = L.x;
@@ -431,6 +460,25 @@ export class PixelWebGL2Engine {
     gl.bindVertexArray(this.emptyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     this.drawCalls++;
+
+    // 2b. Optional crisp diegetic pixel-art HUD drawn unlit directly over litFbo (immune to shake/fg occlusion)
+    if (drawHudFn) {
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.useProgram(this.geomProg);
+      gl.uniform2f(this.geomUniforms.uResolution, LOGICAL_W, LOGICAL_H);
+      gl.bindVertexArray(this.geomVao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.geomVbo);
+      this.beginBatch();
+      drawHudFn(this);
+      if (this.quadCount > 0) {
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.geomData.subarray(0, this.quadCount * 6 * GEOM_FLOATS));
+        gl.drawArrays(gl.TRIANGLES, 0, this.quadCount * 6);
+        this.drawCalls++;
+      }
+      gl.disable(gl.BLEND);
+      gl.bindVertexArray(this.emptyVao);
+    }
 
     // 3. Present nearest-neighbor to screen
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
