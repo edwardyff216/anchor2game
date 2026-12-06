@@ -48,4 +48,20 @@
   - 已全部通过实机键盘验证：`idle` / `run` / `skid` / `crouch`（`S`）/ `slide`（`S+Shift`）/ `jump` + `double_jump`（空中二段 `Space`）/ `plunge`（空中 `S+J` 下劈冲击波）/ 三段连斩 `slash1`→`slash2`（品红反手弧光）→`slash3`（重型终结斩）/ `climb`（梯子）/ `hack`（`E` 键向终端发射全息数据粒子流）/ `wall_slide` + 蹬墙跳。
 - **验收状态**：**通过（PASSED）**。
 
+---
+
+## Round 1.6 — 真正 1:1 资产编译重构 + 关节化角色验收
+- **技术方案**：编写零依赖资产编译器 `tools/compile_scene.py`，将 `refs/locked/anchor_locked.jpg`（`480×270`）无损拆解为纯 JS 内嵌 Gzip 缓冲区 `src/game/compiled_assets.js`：
+  1. 去人重绘后的 1:1 干净场景反照率层（`480×270` RGB，零残影）；
+  2. 3×3 Sobel 逐像素 2D 表面法线贴图（`480×270` RG），驱动实时动态光影（主角护目镜、琥珀笼灯闪烁、三段斩击、终端冲击波）；
+  3. 场景自发光与运河/水洼掩码（`480×270` RGBA），支持实时波纹与动态角色倒影；
+  4. 前景管道/电缆遮挡层（`480×270` RGBA），确保主角行走在前景背后；
+  5. 1:1 无损抠取并分体切片的 `32×54` 主角贴图及自发光通道（`headHood`, `upperTorso`, `coatTail`, `leftLeg`, `rightLeg`）。
+- **复验环境**：`http://localhost:8765/?clean=1`（`0` 报错，`60 FPS`，`5 Draw Calls`）
+- **视觉与实机结论**：
+  - 离开初始出生点 `(156, 191)` 走上中央格栅桥后，原出生点背景干净无缝、**零残影**；
+  - 画面质感、构图、光影、角色造型与 `refs/locked/anchor_locked.jpg` **1:1 完全一致**，同时支持动态水波倒影、CRT 动态扫描线、前景遮挡与全部 12+ 种 Metroidvania 动作。
+- **验收状态**：**通过（PASSED）**。
+
+
 

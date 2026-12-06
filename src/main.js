@@ -1,4 +1,11 @@
-import { PixelWebGL2Engine, LOGICAL_W } from './engine/webgl.js';
+import { PixelWebGL2Engine } from './engine/webgl.js';
+import {
+  CHAR_W,
+  CHAR_H,
+  CHAR_ORIGIN_X,
+  CHAR_ORIGIN_Y,
+  loadCompiledAssets,
+} from './game/compiled_assets.js';
 import { CyberLevel, WORLD_W, WORLD_H, FLOOR_Y, CANAL_SURFACE_Y } from './game/level.js';
 import { CyberPlayer } from './game/player.js';
 import { ParticleSystem } from './game/particles.js';
@@ -18,13 +25,13 @@ const engine = new PixelWebGL2Engine(canvas);
 const audio = new ProceduralAudio();
 const particles = new ParticleSystem(WORLD_W, WORLD_H);
 const level = new CyberLevel();
-// Start near left-center concrete platform facing right, matching PIXELGAME.jpg (FLOOR_Y = 188)
-const player = new CyberPlayer(148, FLOOR_Y, audio, particles);
+// Spawn at exact 1:1 anchor coordinates (x=156, y=191)
+const player = new CyberPlayer(CHAR_ORIGIN_X + 16, FLOOR_Y, audio, particles);
 
 const keys = new Set();
 const justPressed = new Set();
 
-const handleKeyDown = (e) => {
+window.addEventListener('keydown', (e) => {
   audio.unlock();
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
     e.preventDefault();
@@ -33,24 +40,20 @@ const handleKeyDown = (e) => {
     justPressed.add(e.code);
   }
   keys.add(e.code);
-
   if (e.code === 'KeyH') {
     hudBar.classList.toggle('hidden');
   }
-};
+});
 
-const handleKeyUp = (e) => {
+window.addEventListener('keyup', (e) => {
   keys.delete(e.code);
-};
+});
 
-window.addEventListener('keydown', handleKeyDown);
-window.addEventListener('keyup', handleKeyUp);
 canvas.addEventListener('pointerdown', () => {
   audio.unlock();
   canvas.focus();
 });
 
-let camX = 0;
 let simTime = 0;
 let lastTime = performance.now();
 let accumulator = 0;
@@ -94,7 +97,6 @@ function stepFixed(dt) {
   level.update(dt);
   particles.update(dt);
 
-  // Terminal interaction
   if (input.interactPressed) {
     const dist = Math.hypot(player.x - level.terminal.x, player.y - level.terminal.y);
     if (dist <= level.terminal.interactRadius + 10) {
@@ -111,10 +113,6 @@ function stepFixed(dt) {
       terminalLog.classList.remove('visible');
     }
   }
-
-  // Smooth Metroidvania camera deadzone: keeps initial framing at x=0, pans right past x=240
-  const targetCamX = Math.max(0, Math.min(WORLD_W - LOGICAL_W, player.x - LOGICAL_W * 0.5));
-  camX += (targetCamX - camX) * Math.min(1, dt * 6.5);
 }
 
 function frame(now) {
@@ -128,24 +126,23 @@ function frame(now) {
     accumulator -= FIXED_DT;
   }
 
-  // Subtle integer micro-shake during slash
-  const shakeX = player.shakeTimer > 0 ? Math.round((Math.random() - 0.5) * 3) : 0;
-  const renderCamX = Math.max(0, Math.min(WORLD_W - LOGICAL_W, Math.round(camX) + shakeX));
   const lights = level.getLights(simTime, player);
+  const flicker = level.getLanternFlicker(simTime);
 
   engine.renderFrame(
     simTime,
-    renderCamX,
     CANAL_SURFACE_Y,
+    flicker,
+    level.terminalPulse,
     lights,
+    (eng) => player.drawParts(eng),
     (batch) => {
-      level.drawOpaque(batch, renderCamX, simTime, player);
-      particles.drawOpaque(batch, renderCamX);
-      player.drawOpaque(batch, renderCamX);
+      level.drawOpaqueOverlays(batch, simTime, player);
+      particles.drawOpaque(batch);
+      player.drawSlashEffects(batch);
     },
     (batch) => {
-      level.drawTranslucent(batch, renderCamX);
-      particles.drawTranslucent(batch, renderCamX);
+      particles.drawTranslucent(batch);
     }
   );
 
@@ -161,29 +158,13 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-// Inspection & Critic Playtest Hook
 window.__GAME_DEBUG__ = {
-  get fps() {
-    return fps;
-  },
-  get drawCalls() {
-    return engine.drawCalls;
-  },
-  get lightsCount() {
-    return level.getLights(simTime, player).length;
-  },
-  get terminalActive() {
-    return level.terminalActive;
-  },
-  get comboStep() {
-    return player.comboStep;
-  },
-  get doubleJumpAvailable() {
-    return player.doubleJumpAvailable;
-  },
-  get camera() {
-    return { x: Math.round(camX), y: 0 };
-  },
+  get fps() { return fps; },
+  get drawCalls() { return engine.drawCalls; },
+  get lightsCount() { return level.getLights(simTime, player).length; },
+  get terminalActive() { return level.terminalActive; },
+  get comboStep() { return player.comboStep; },
+  get doubleJumpAvailable() { return player.doubleJumpAvailable; },
   get player() {
     return {
       x: Math.round(player.x),
@@ -195,6 +176,7 @@ window.__GAME_DEBUG__ = {
       onGround: player.onGround,
       onLadder: player.onLadder,
       wallSlideDir: player.wallSlideDir,
+      originRef: [CHAR_ORIGIN_X, CHAR_ORIGIN_Y],
     };
   },
   setPlayerPos(x, y) {
@@ -211,4 +193,8 @@ window.__GAME_DEBUG__ = {
   },
 };
 
-requestAnimationFrame(frame);
+loadCompiledAssets().then((assets) => {
+  engine.loadAssets(assets, CHAR_W, CHAR_H);
+  lastTime = performance.now();
+  requestAnimationFrame(frame);
+});
